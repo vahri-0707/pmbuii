@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#0b3692">
+  <title>Penerimaan Mahasiswa Baru · UII</title>
+  <script>
+    if (location.protocol === 'file:') location.replace('http://localhost:5173/');
+  </script>
+  <link rel="stylesheet" href="/src/style.css">
+  <link rel="stylesheet" href="/src/gateway.css">
+</head>
+<body>
+  <div id="app" aria-busy="true"></div>
+  <noscript>Aktifkan JavaScript untuk membuka prototipe ini.</noscript>
+  <div id="page-loading" aria-hidden="true">
+    <div class="loading-track"></div>
+    <p class="loading-caption">Memuat halaman…</p>
+  </div>
+  <div class="demo-tools">
+    <button id="demo-toggle" class="demo-toggle web-primary action-feedback" type="button" aria-controls="demo-panel" aria-expanded="false">
+      <span>State demo</span>
+    </button>
+    <button id="restart-demo" class="restart-demo action-feedback" type="button" aria-describedby="restart-description">
+      <span>Restart demo</span>
+    </button>
+  </div>
+  <section id="demo-panel" class="demo-panel" aria-labelledby="demo-panel-title" hidden>
+    <header class="demo-panel-header">
+      <div>
+        <h2 id="demo-panel-title">State demo</h2>
+        <p class="demo-description"></p>
+      </div>
+    </header>
+    <div class="demo-list"></div>
+    <nav class="demo-navigation" aria-label="Tautan demo"></nav>
+    <button class="demo-exit web-primary action-feedback" type="button" hidden>Kembali ke alur</button>
+  </section>
+  <span class="sr-only" id="restart-description">Hapus progres demo di tab ini dan kembali ke katalog.</span>
+  <div id="catalog-status" class="sr-only" role="status"></div>
+  <div id="task-status" class="sr-only" role="status"></div>
+  <div id="notice" role="status"></div>
+  <input id="file-picker" type="file" accept=".pdf,.jpg,.jpeg,.png" hidden>
+  <script type="module" src="/src/entry.js"></script>
+</body>
+</html>
