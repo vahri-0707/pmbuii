@@ -227,6 +227,7 @@ export function showRegistrationList(stage, page, records, entries, portalLink) 
     const codes = registrationCodes(record);
     const number = invoices ? document.createElement('strong')
       : portalLink(registrationSummaryRoute(record.phase), 'registration-summary-' + record.id, entries, record);
+    number.classList.add('registration-table-number');
     number.textContent = invoices ? codes.invoice : record.phase === 'draft' ? 'Formulir · Draf' : codes.registration;
     if (!invoices) {
       number.classList.add('registration-table-action');

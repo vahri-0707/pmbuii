@@ -21,22 +21,22 @@ export function wirePaymentConfirmation(stage, { phase, applicant, method, invoi
   receipt.dataset.slot = 'card';
   receipt.setAttribute('aria-labelledby', 'payment-receipt-title');
   receipt.innerHTML = `
-    <div class="payment-receipt-header" data-slot="card-header">
-      <div class="payment-receipt-status">
-        <span class="payment-receipt-check"></span>
-        <div>
-          <h2 id="payment-receipt-title" data-slot="card-title">Pembayaran lunas</h2>
-          <p>Biaya formulir pendaftaran</p>
-        </div>
+    <header class="payment-receipt-header" data-slot="card-header">
+      <div class="card-heading-copy">
+        <h2 id="payment-receipt-title" data-slot="card-title">Bukti pembayaran</h2>
+        <p data-slot="card-description">Biaya formulir pendaftaran</p>
       </div>
+      <span class="payment-receipt-status" data-slot="badge" data-variant="success">Lunas</span>
+    </header>
+    <dl class="payment-receipt-details" data-slot="card-content"></dl>
+    <footer data-slot="card-footer">
       <div class="payment-receipt-amount">
         <p>Total dibayar</p>
         <strong></strong>
       </div>
-    </div>
-    <dl class="payment-receipt-details" data-slot="card-content"></dl>
+    </footer>
   `;
-  receipt.querySelector('.payment-receipt-check').append(icon('check'));
+  receipt.querySelector('.payment-receipt-status').prepend(icon('check'));
   receipt.querySelector('strong').textContent = amount;
   const details = receipt.querySelector('dl');
   for (const [label, value] of [
@@ -124,6 +124,7 @@ export function wirePortalNotifications(stage, phase, onNext) {
     trigger.append(badge);
   }
   trigger.setAttribute('aria-haspopup', 'dialog');
+  trigger.setAttribute('aria-controls', 'portal-notice');
   trigger.setAttribute('aria-expanded', 'false');
   trigger.setAttribute('popovertarget', 'portal-notice');
   header.querySelector(':scope > :is([data-layer="Notifikasi revisi"], [data-layer="Lihat status pendaftaran"])')?.remove();
@@ -144,7 +145,6 @@ export function wirePortalNotifications(stage, phase, onNext) {
   title.id = 'portal-notice-title';
   title.textContent = notice?.title ?? 'Belum ada notifikasi';
   const close = iconButton('close', 'Tutup notifikasi');
-  close.autofocus = true;
   close.setAttribute('popovertarget', panel.id);
   close.setAttribute('popovertargetaction', 'hide');
   heading.append(title, close);
@@ -172,19 +172,24 @@ export function wirePortalNotifications(stage, phase, onNext) {
   }
   stage.append(panel);
 
+  let keyboardOpen = false;
   trigger.addEventListener('click', event => {
+    keyboardOpen = event.detail === 0;
     panel.toggleAttribute('data-motion', allowsMotion(event.detail > 0));
   });
   panel.addEventListener('keydown', event => {
     if (event.key === 'Escape') panel.removeAttribute('data-motion');
   });
   panel.addEventListener('beforetoggle', event => {
-    const open = event.newState === 'open';
-    trigger.setAttribute('aria-expanded', String(open));
-    if (!open) return;
+    if (event.newState !== 'open') return;
     const bounds = trigger.getBoundingClientRect();
     panel.style.setProperty('--popover-top', bounds.bottom + 8 + 'px');
-    panel.style.insetInlineEnd = Math.max(12, Math.min(innerWidth - bounds.right, innerWidth - 332)) + 'px';
+    panel.style.setProperty('--popover-right', Math.max(12, innerWidth - bounds.right) + 'px');
+  });
+  panel.addEventListener('toggle', event => {
+    const open = event.newState === 'open';
+    trigger.setAttribute('aria-expanded', String(open));
+    if (open && keyboardOpen) close.focus({ preventScroll: true });
   });
 }
 

@@ -642,14 +642,10 @@ html:has(.public-pmb-stage, .gateway-page) { scrollbar-gutter: stable; }
 .registration-row-action:hover { background: var(--accent); }
 .registration-row-action svg { flex: 0 0 14px; width: 14px; height: 14px; color: var(--primary); }
 .registration-table-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   color: var(--primary);
-  font-size: var(--text-label);
-  font-weight: 600;
   text-underline-offset: 3px;
 }
+.registration-table-number { font-size: var(--text-body); font-weight: 700; font-variant-numeric: tabular-nums; }
 .registration-table [data-slot="badge"] { display: inline-block; margin-block: 2px; }
 .withdrawal-view { min-width: 0; }
 .withdrawal-columns {
@@ -741,7 +737,11 @@ html:has(.public-pmb-stage, .gateway-page) { scrollbar-gutter: stable; }
 .ordered-programs { display: grid; gap: 4px; margin: 0; padding-inline-start: 20px; font-size: var(--text-body); }
 .ordered-programs li::marker { color: var(--primary); font-weight: 600; }
 @media (max-width: 1023px) {
-  .mobile-layout .registration-list > header { display: grid; }
+  .mobile-layout .registration-list > header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-content: stretch;
+  }
   .mobile-layout .registration-list > header > .web-primary { width: 100%; }
   .mobile-layout .registration-start-actions > .web-primary { width: 100%; }
   .registration-table-frame { border: 0; overflow: visible; background: transparent; }
@@ -1310,18 +1310,18 @@ html:has(.public-pmb-stage, .gateway-page) { scrollbar-gutter: stable; }
 .pmb-success-badge .text { color: var(--success) !important; }
 .pmb-success-badge svg { display: block; width: 100%; height: 100%; }
 .payment-methods {
-  display: grid;
-  gap: 8px;
   width: 100%;
   min-inline-size: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
+.payment-method-options { display: grid; gap: 8px; min-width: 0; }
 .payment-method {
+  --payment-icon-size: 36px;
+  --payment-mark-size: 20px;
   position: relative;
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) 20px;
+  display: flex;
   align-items: center;
   gap: 10px;
   min-height: 56px;
@@ -1343,9 +1343,11 @@ html:has(.public-pmb-stage, .gateway-page) { scrollbar-gutter: stable; }
 .payment-method-icon, .payment-method-mark {
   display: grid;
   place-items: center;
-  aspect-ratio: 1;
 }
 .payment-method-icon {
+  flex: 0 0 var(--payment-icon-size);
+  width: var(--payment-icon-size);
+  height: var(--payment-icon-size);
   border-radius: var(--radius-sm);
   background: var(--muted);
   color: var(--muted-foreground);
@@ -1355,10 +1357,13 @@ html:has(.public-pmb-stage, .gateway-page) { scrollbar-gutter: stable; }
   color: var(--primary);
 }
 .payment-method-icon svg { width: 20px; height: 20px; }
-.payment-method-copy { display: grid; gap: 2px; }
+.payment-method-copy { display: grid; flex: 1; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
 .payment-method-copy strong { font-weight: 600; line-height: var(--leading-label); }
 .payment-method-copy > span { color: var(--muted-foreground); font-size: var(--text-label); line-height: var(--leading-label); }
 .payment-method-mark {
+  flex: 0 0 var(--payment-mark-size);
+  width: var(--payment-mark-size);
+  height: var(--payment-mark-size);
   border: 1px solid var(--input);
   border-radius: 50%;
   color: var(--primary-foreground);
@@ -1397,45 +1402,32 @@ html:has(.public-pmb-stage, .gateway-page) { scrollbar-gutter: stable; }
   inline-size: 100%;
   min-inline-size: 0;
 }
-.payment-receipt, .payment-next {
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-lg);
-  background: var(--card);
-}
+.payment-receipt { display: grid; gap: 14px; padding: var(--card-padding); }
 .payment-receipt-header {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 12px 16px;
-  padding: var(--card-padding);
-  border-radius: var(--radius) var(--radius) 0 0;
-  border-block-end: 1px solid #d3e8dd;
-  background: #edf7f1;
-  color: #205b44;
+  gap: 12px;
 }
-.payment-receipt-status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.payment-receipt-check {
-  display: grid;
-  place-items: center;
-  flex: 0 0 32px;
-  block-size: 32px;
-  border-radius: 50%;
-  background: #dcefe5;
-}
-.payment-receipt-check svg { width: 18px; height: 18px; }
+.payment-receipt-status { display: inline-flex; flex-shrink: 0; }
+.payment-receipt-status svg { width: 12px; height: 12px; }
 .payment-confirmation h2, .payment-confirmation p { margin: 0; }
 .payment-confirmation h2 { font-size: var(--text-card); line-height: var(--leading-card); text-wrap: balance; }
-.payment-receipt-header p, .payment-receipt-details dt { font-size: var(--text-label); line-height: var(--leading-label); }
+.payment-receipt-header p, .payment-receipt-details dt {
+  color: var(--muted-foreground);
+  font-size: var(--text-label);
+  line-height: var(--leading-label);
+}
+.payment-receipt > footer {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.payment-receipt-amount { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.payment-receipt-amount p { color: var(--muted-foreground); }
 .payment-receipt-amount strong {
-  display: block;
-  color: #123b2d;
-  font-size: var(--text-subtitle);
-  line-height: var(--leading-subtitle);
+  font-size: var(--text-section);
+  line-height: var(--leading-section);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .payment-receipt-details {
@@ -1443,13 +1435,13 @@ html:has(.public-pmb-stage, .gateway-page) { scrollbar-gutter: stable; }
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px 16px;
   margin: 0;
-  padding: var(--card-padding);
 }
-.payment-receipt-details dt, .payment-next-description { color: var(--control-muted); }
+.payment-next-description { color: var(--control-muted); }
 .payment-receipt-details dd {
   margin: 4px 0 0;
   font-size: var(--text-body);
   line-height: var(--leading-body);
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 .payment-receipt-details div:first-child dd { font-variant-numeric: tabular-nums; font-weight: 600; }
@@ -1468,38 +1460,13 @@ html:has(.public-pmb-stage, .gateway-page) { scrollbar-gutter: stable; }
   flex: 0 0 auto !important;
   min-block-size: var(--control-height);
 }
-@container payment-confirmation (width > 540px) {
-  .payment-receipt-amount { text-align: end; }
-}
 @container payment-confirmation (max-width: 680px) {
   .payment-next { align-items: stretch; flex-direction: column; }
-  .payment-next > [data-action] { align-self: flex-start; }
+  .payment-next > [data-action] { align-self: stretch; }
 }
 @container payment-confirmation (max-width: 540px) {
-  .payment-receipt { --receipt-inset: var(--card-padding); }
-  .payment-receipt-header { display: contents; }
-  .payment-receipt-status {
-    padding: 10px var(--receipt-inset);
-    border-radius: var(--radius) var(--radius) 0 0;
-    border-block-end: 1px solid #d3e8dd;
-    background: #edf7f1;
-    color: #205b44;
-  }
-  .payment-receipt-check { flex-basis: 32px; block-size: 32px; }
-  .payment-receipt-amount {
-    padding: 10px var(--receipt-inset) 0;
-    color: var(--control-muted);
-  }
-  .payment-receipt-details {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px 16px;
-    margin: 8px var(--receipt-inset) 0;
-    padding: 8px 0 var(--card-padding);
-    border-block-start: 1px solid var(--control-border);
-  }
+  .payment-receipt-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .payment-receipt-details > :last-child { grid-column: 1 / -1; }
-  .payment-next { padding: var(--card-padding); row-gap: 12px; }
-  .payment-next > [data-action] { align-self: stretch; }
 }
 @container payment-confirmation (max-width: 300px) {
   .payment-receipt-details { grid-template-columns: minmax(0, 1fr); }
@@ -1558,9 +1525,10 @@ html:has(.public-pmb-stage, .gateway-page) { scrollbar-gutter: stable; }
 }
 .revision-notice {
   position: fixed;
-  inset: var(--popover-top, 80px) 12px auto auto;
-  inline-size: min(320px, calc(100vw - 24px));
-  max-block-size: calc(100dvh - var(--popover-top, 80px) - 12px);
+  inset: var(--popover-top, 80px) var(--popover-right, 12px) auto auto;
+  width: min(320px, calc(100vw - var(--popover-right, 12px) - 12px));
+  height: max-content;
+  max-height: calc(100dvh - var(--popover-top, 80px) - max(12px, env(safe-area-inset-bottom, 0px)));
   margin: 0;
   padding: 10px var(--card-padding) var(--card-padding);
   overflow: auto;
@@ -1570,9 +1538,10 @@ html:has(.public-pmb-stage, .gateway-page) { scrollbar-gutter: stable; }
   color: var(--popover-foreground);
   box-shadow: var(--shadow-popover);
 }
-.revision-notice:popover-open { display: grid; gap: 8px; }
+.revision-notice:popover-open { display: flex; flex-direction: column; justify-content: flex-start; gap: 8px; }
+.revision-notice > * { flex: 0 0 auto; }
 .revision-notice-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.revision-notice-heading h2 { margin: 0; color: #101653; font-size: var(--text-card); line-height: var(--leading-card); }
+.revision-notice-heading h2 { margin: 0; font-size: var(--text-card); line-height: var(--leading-card); }
 .revision-notice-heading .field-icon { margin-inline-end: -6px; }
 .revision-notice p { margin: 0; font-size: var(--text-body); line-height: var(--leading-body); }
 .revision-notice .revision-deadline { color: var(--control-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -1998,6 +1967,14 @@ html:has(.mobile-drawer[open]) { overflow: hidden; }
   }
   .stage.mobile-layout [data-slot="input"] { min-height: calc(var(--field-height) - 2px); }
   .stage.mobile-layout .password-toggle { width: 36px; height: 36px; }
+  .mobile-layout .payment-method {
+    --payment-icon-size: 32px;
+    --payment-mark-size: 18px;
+    gap: 8px;
+    padding: 10px;
+  }
+  .mobile-layout .payment-method-icon svg { width: 16px; height: 16px; }
+  .mobile-layout .payment-method-mark svg { width: 11px; height: 11px; }
   .stage.mobile-layout .portal-header-tools .notification-trigger { width: 44px; height: 44px; }
   .stage.mobile-layout [data-layer="Search and filter"] { align-items: end !important; gap: 8px !important; }
   .stage.mobile-layout [data-layer="Filter content"] { gap: var(--section-gap) !important; padding: 14px !important; }

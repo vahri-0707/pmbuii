@@ -40,7 +40,9 @@ export function wirePaymentChoices(stage, selectedId, onChange) {
   const legend = document.createElement('legend');
   legend.className = 'sr-only';
   legend.textContent = 'Metode pembayaran';
-  group.append(legend);
+  const choices = document.createElement('div');
+  choices.className = 'payment-method-options';
+  group.append(legend, choices);
 
   const selected = paymentMethod(selectedId);
   hint.textContent = selected.hint;
@@ -69,7 +71,7 @@ export function wirePaymentChoices(stage, selectedId, onChange) {
     radio.setAttribute('aria-describedby', description.id);
     label.querySelector('.payment-method-icon').append(filledPmbIcon(method.icon));
     label.querySelector('.payment-method-mark').append(icon('check'));
-    group.append(label);
+    choices.append(label);
   }
   group.addEventListener('change', event => {
     const id = event.target.value;
