@@ -8,11 +8,11 @@ GitHub Actions membangun dan menerbitkan perubahan dari branch `main`. Jalankan 
 
 ## Alur
 
-Pilih Informatika atau klik **Daftar sekarang**. Buat NIU untuk mencoba alur pengunjung baru, atau lanjutkan dengan isian demo yang sudah tersedia. Buat tagihan, klik **Cek status pembayaran**, pilih JPG atau PNG untuk pas foto, lalu kirim berkas. Isian dan progres tersimpan selama sesi browser. Pembayaran disimulasikan. Pemilihan berkas hanya menyimpan nama dan ukuran pada sesi browser.
+Pilih Informatika atau klik **Daftar sekarang**. Buat NIU untuk mencoba alur pengunjung baru, atau lanjutkan dengan isian demo yang sudah tersedia. Buat tagihan dan klik **Cek status pembayaran**. Untuk PBT reguler, pilih pola dan jadwal ujian dan tambahkan kartu identitas atau foto diri bila perlu sebelum membuat tagihan. Setelah pembayaran, kartu ujian simulasi tersedia di ringkasan. Buka **State demo** untuk melihat kondisi menunggu hasil ujian daring atau hasil seleksi yang sudah diumumkan. Untuk Rapor Umum, bayar tagihan, unggah dokumen, lalu tinjau dan kirim berkas untuk diverifikasi. Isian dan progres tersimpan selama sesi browser. Pembayaran disimulasikan. Berkas Data pendukung PBT disimpan di browser agar pratinjau tetap tersedia setelah halaman dimuat ulang. Berkas lain menyimpan nama dan ukuran pada sesi browser.
 
 Formulir menyediakan simulasi transfer virtual account dan QRIS. Pilihan tersimpan per program studi dan tampil pada tagihan serta bukti pembayaran.
 
-Pilih **State demo** di bagian bawah layar untuk mencoba semua tahap dan hasil. Pilih **Kembali ke alur** untuk membuka kembali halaman sebelumnya dengan progres sesi utama.
+Pilih **State demo** di bagian bawah layar untuk mencoba tahap dan hasil jalur yang sedang dibuka. Di daftar pendaftaran atau katalog, pilih **PBT** atau **Rapor Umum** di panel. Pilih **Kembali ke alur** untuk membuka kembali halaman sebelumnya dengan progres sesi utama.
 
 Tautan berikut langsung menyimulasikan keputusan tim PMB:
 
@@ -29,6 +29,8 @@ Ikon filled PMB dan UII Gateway memakai set yang sama di `src/pmb-icons.js`. War
 
 Tata letak memakai aturan Auto Layout Figma sebagai dasar Flexbox dan Grid. Renderer menerapkan token semantik dan varian komponen shadcn melalui `src/theme.css`. Judul bagian seperti Pilihan pendaftaran, Siapkan sebelum mendaftar, dan Status pendaftaran memakai `--text-card` (16 px dengan tinggi baris 22 px). Judul portal berukuran 22 px dengan tinggi baris 28 px. Judul utama detail program studi berukuran 24 px di desktop dan 22 px di ponsel. Field dan tombol standar setinggi 36 px dengan area sentuh 44 px pada perangkat layar sentuh. Inter Variable disajikan dari aset lokal dengan lisensi OFL.
 
+Gunakan modal konfirmasi tagihan sebagai acuan untuk modal baru. Gunakan slot `dialog-*` atau `alert-dialog-*` di `src/theme.css` untuk judul 15 px, jarak antarbagian, panel isi berlatar lembut, dan baris tombol responsif. Susun rincian konfirmasi dalam satu kolom.
+
 ## Prototipe UII Gateway
 
 **Portal Gateway** di bilah demo PMB membuka [alur interaktif](http://localhost:5173/gateway). **State Gateway** membuka [penjelajah delapan kondisi](http://localhost:5173/gateway/state), masing-masing dengan tata letak desktop dan ponsel. Gunakan **Lihat tanpa kontrol demo** untuk membandingkan layar dengan Figma.
@@ -41,3 +43,5 @@ Tata letak memakai aturan Auto Layout Figma sebagai dasar Flexbox dan Grid. Rend
 | Kode WhatsApp | `654321` |
 
 **ID & OTP demo** menampilkan petunjuk dan menyediakan tombol untuk mengisi data pada layar aktif. Untuk menguji gagal masuk, gunakan kata sandi yang salah. Untuk menguji pemulihan, buka **Lupa kata sandi?**, gunakan kode WhatsApp demo, lalu simpan kata sandi contoh yang baru. Kata sandi baru berlaku sampai halaman dimuat ulang atau **Restart demo** ditekan. Pengiriman kode dan verifikasi berjalan di memori tab. Tombol **Buka UII Gateway** mengakhiri simulasi masuk.
+
+Dari halaman **Daftar ulang**, buka **State demo** dan pilih **Lunas · Akses Gateway**, lalu masuk lewat UII Gateway. Setelah verifikasi akun, buka **UII Personal** untuk mengisi data dan mengunggah dokumen. Status pengiriman tersedia di Portal PMB pada halaman **Daftar ulang**.

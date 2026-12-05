@@ -1,6 +1,7 @@
-import { icon } from './controls.js';
+import { icon, markRequired } from './controls.js';
+import { confirmAction } from './confirmation.js';
 import { orderedProgramList } from './registration-controls.js';
-import { canRequestWithdrawal, registrationCodes, withdrawalListLabel, withdrawalPrograms, withdrawalStatus } from './registrations.js';
+import { registrationCodes, withdrawalListLabel, withdrawalPrograms, withdrawalStatus } from './registrations.js';
 
 const officialGuide = 'https://pmb.uii.ac.id/undurdiri/';
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Jakarta' });
@@ -21,25 +22,6 @@ export function addWithdrawalMenuItem(menuGroup, before, active, entries) {
   button.append(menuIcon, label);
   menuGroup.insertBefore(button, before);
   entries.set(button.dataset.action, { action: ['ROUTE', 'withdrawals'] });
-}
-
-export function addWithdrawalToResult(stage, record, entries, portalLink) {
-  if (!record.withdrawal && !canRequestWithdrawal(record)) return;
-  const group = stage.querySelector('[data-layer="Selection result"] > [data-layer="Actions group"]');
-  if (!group) return;
-  const [status, tone, route, action] = withdrawalStatus(record);
-  const link = portalLink(route, 'withdrawal-from-result', entries, record);
-  link.classList.add('registration-row-action');
-  link.dataset.variant = 'outline';
-  link.append(icon(record.withdrawal ? 'eye' : 'note'), action);
-  if (record.withdrawal) {
-    const badge = document.createElement('span');
-    badge.dataset.slot = 'badge';
-    badge.dataset.variant = tone;
-    badge.textContent = status;
-    group.before(badge);
-  }
-  group.append(link);
 }
 
 export function showWithdrawal(stage, record, entries, portalLink, submit) {
@@ -122,6 +104,7 @@ export function showWithdrawal(stage, record, entries, portalLink, submit) {
         </div>
       </form>`;
     card.querySelector('.withdrawal-actions').prepend(back);
+    markRequired(card.querySelector('label'));
     wireConfirmation(card, view, number, programLabel, admitted ? names[0] : orderedProgramList(names), submit);
   }
   view.querySelector('.withdrawal-columns').append(card);
@@ -133,37 +116,23 @@ function wireConfirmation(card, view, number, programLabel, program, submit) {
   const field = form.querySelector('[data-slot="field"]');
   const reason = form.querySelector('textarea');
   const error = form.querySelector('#withdrawal-error');
-  const dialog = document.createElement('dialog');
-  dialog.className = 'withdrawal-confirmation';
-  dialog.dataset.slot = 'alert-dialog-content';
-  dialog.setAttribute('aria-labelledby', 'withdrawal-confirm-title');
-  dialog.setAttribute('aria-describedby', 'withdrawal-confirm-description');
-  dialog.innerHTML = `
-    <h2 id="withdrawal-confirm-title">Kirim pengajuan undur diri?</h2>
-    <div id="withdrawal-confirm-description">
-      <p></p>
-      <dl><dt></dt><dd></dd></dl>
-    </div>
-    <form method="dialog" class="withdrawal-actions">
-      <button value="cancel" data-slot="button" data-variant="outline" autofocus>Kembali mengedit</button>
-      <button value="confirm" data-slot="button" data-variant="destructive">Kirim pengajuan</button>
-    </form>`;
-  dialog.querySelector('p').textContent = 'Pengajuan ini berlaku untuk pendaftaran ' + number + '.';
-  dialog.querySelector('dt').textContent = programLabel;
-  dialog.querySelector('dd').append(program);
-  view.append(dialog);
-
   reason.addEventListener('input', () => {
     field.removeAttribute('data-invalid');
     reason.removeAttribute('aria-invalid');
     reason.setAttribute('aria-describedby', 'withdrawal-hint');
     error.hidden = true;
   });
-  form.addEventListener('submit', event => {
+  form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (reason.value.trim()) {
-      dialog.returnValue = '';
-      dialog.showModal();
+    const text = reason.value.trim();
+    if (text) {
+      const accepted = await confirmAction({
+        title: 'Kirim pengajuan undur diri?',
+        description: 'Pengajuan ini berlaku untuk pendaftaran ' + number + '.',
+        details: [[programLabel, typeof program === 'string' ? program : program.cloneNode(true)], ['Alasan', text]],
+        confirm: 'Kirim pengajuan', cancel: 'Kembali mengedit', destructive: true
+      });
+      if (accepted && view.isConnected) submit(text);
       return;
     }
     field.dataset.invalid = '';
@@ -171,8 +140,5 @@ function wireConfirmation(card, view, number, programLabel, program, submit) {
     reason.setAttribute('aria-describedby', 'withdrawal-hint withdrawal-error');
     error.hidden = false;
     reason.focus();
-  });
-  dialog.addEventListener('close', () => {
-    if (dialog.returnValue === 'confirm' && view.isConnected) submit(reason.value.trim());
   });
 }

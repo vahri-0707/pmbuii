@@ -1,4 +1,5 @@
-import { icon, iconButton, passwordToggle } from './controls.js';
+import { icon, iconButton, markRequired, passwordToggle } from './controls.js';
+import { enrollmentAccess, handoffToPersonalRegistration } from './enrollment-navigation.js';
 import { mountDemoLinks } from './demo.js';
 import { sitePath } from './site-path.js';
 import { allowsMotion, announce, dismissNotice, setTaskStatus } from './feedback.js';
@@ -18,6 +19,7 @@ const portal = sitePath('/gateway');
 const statePage = sitePath('/gateway/state');
 const explorer = location.pathname.replace(/\/$/, '') === statePage;
 const params = new URLSearchParams(location.search);
+const enrollmentReturn = explorer ? null : enrollmentAccess(params.get('registrasi'));
 const clean = params.get('bersih') === '1';
 
 const screens = {
@@ -173,6 +175,7 @@ function field(name) {
   const label = make('label', '', spec.label);
   label.dataset.slot = 'field-label';
   label.htmlFor = 'gateway-' + name;
+  markRequired(label);
   const control = make('div', 'gateway-input web-control');
   control.dataset.slot = 'input-group';
   const input = make('input', 'edit');
@@ -285,7 +288,9 @@ function render({ focus = false, instant = false } = {}) {
     if (spec.back) form.append(link(...spec.back, true));
     const intro = make('div', 'gateway-intro');
     intro.append(title);
-    if (spec.description) intro.append(make('p', '', spec.description));
+    if (spec.description) intro.append(make('p', '', current === 'signed' && enrollmentReturn
+      ? 'Buka UII Personal untuk mengisi data dan mengunggah dokumen registrasi.'
+      : spec.description));
     body.append(intro);
   }
   if (spec.notice) body.append(banner(...spec.notice));
@@ -303,7 +308,7 @@ function render({ focus = false, instant = false } = {}) {
   submit.type = 'submit';
   const arrow = icon('arrowRight');
   arrow.dataset.icon = 'inline-end';
-  submit.append(make('span', '', spec.action), arrow);
+  submit.append(make('span', '', current === 'signed' && enrollmentReturn ? 'Buka UII Personal' : spec.action), arrow);
   actions.append(submit);
   if (spec.previous) actions.append(link(...spec.previous));
   if (spec.secondary) actions.append(link(...spec.secondary));
@@ -334,6 +339,12 @@ function submitForm(form, button, motion) {
   const scene = current;
   const spec = screens[scene];
   if (scene === 'signed') {
+    if (enrollmentReturn) {
+      const destination = handoffToPersonalRegistration(enrollmentReturn);
+      if (destination) location.replace(destination);
+      else announce('Sesi registrasi belum dapat disimpan. Coba lagi.', motion);
+      return;
+    }
     announce('Alur masuk demo selesai.', motion);
     return;
   }

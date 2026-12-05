@@ -1,64 +1,75 @@
 import { icon, iconButton } from './controls.js';
+import { demoOffer, reportTrack, usesCbtFlow } from './registrations.js';
 
-const sections = [
-  ['Verifikasi dan hasil', [
-    ['waiting', 'Menunggu verifikasi', 'waiting'],
-    ['revision', 'Perlu revisi', 'revision'],
-    ['replace', 'Ganti dokumen', 'revision'],
-    ['review-revision', 'Tinjau revisi', 'revision'],
-    ['waiting-revised', 'Menunggu verifikasi ulang', 'waiting', 'waiting', { revised: true }],
-    ['accepted', 'Hasil seleksi · Diterima', 'accepted'],
-    ['declined', 'Hasil seleksi · Tidak diterima', 'declined'],
-    ['letter', 'Surat penerimaan', 'accepted'],
-    ['withdrawals', 'Undur diri · Beberapa pendaftaran']
-  ]],
-  ['Katalog dan bantuan', [
-    ['catalog', 'Katalog program studi'],
-    ['detail', 'Detail program studi'],
-    ['s1', 'Hasil filter S1'],
-    ['s2', 'Hasil filter S2'],
-    ['s3', 'Hasil filter S3'],
-    ['public-help', 'Panduan publik'],
-    ['help', 'Bantuan portal'],
-    ['filter', 'Filter mobile · Semua'],
-    ['filter-s1', 'Filter mobile · S1'],
-    ['filter-s2', 'Filter mobile · S2'],
-    ['filter-s3', 'Filter mobile · S3']
-  ]],
-  ['Akun dan pembayaran', [
-    ['registrations', 'Beberapa pendaftaran'],
-    ['login', 'Masuk dengan NIU'],
-    ['create', 'Buat akun NIU'],
-    ['niu', 'NIU berhasil dibuat'],
-    ['form', 'Formulir pendaftaran'],
+export const demoFlows = {
+  pbt: { track: demoOffer.track, label: demoOffer.track, selection: 'exam' },
+  rapor: { track: reportTrack, label: reportTrack, selection: 'report' },
+  'pbt-documents': { track: demoOffer.track, label: 'PBT · Verifikasi berkas', selection: 'upload' },
+  'rapor-documents': { track: reportTrack, label: 'Rapor Umum · Verifikasi berkas', selection: 'upload' }
+};
+
+export function demoFlowFor(record) {
+  if (record.offer.track === reportTrack) return record.legacyUpload ? 'rapor-documents' : 'rapor';
+  return usesCbtFlow(record) ? 'pbt' : 'pbt-documents';
+}
+
+const groups = [
+  ['Pendaftaran dan pembayaran', null, [
+    ['form', 'Isi formulir pendaftaran'],
     ['draft', 'Ringkasan draf'],
-    ['pay', 'Pembayaran formulir', 'bill'],
-    ['pay-confirmed', 'Pembayaran terkonfirmasi', 'paid', 'pay'],
     ['bill', 'Ringkasan tagihan', 'bill'],
-    ['bill-paid', 'Ringkasan pembayaran lunas', 'paid', 'bill']
+    ['pay', 'Menunggu pembayaran formulir', 'bill'],
+    ['pay-confirmed', 'Pembayaran formulir terkonfirmasi', 'paid', 'pay'],
+    ['bill-paid', 'Ringkasan pembayaran lunas', 'paid', 'bill', {}, ['report', 'upload']]
   ]],
-  ['Unggah dan kirim berkas', [
+  ['Ujian PBT', ['exam'], [
+    ['exam', 'Persiapan ujian', 'paid', 'bill'],
+    ['exam-ticket', 'Kartu ujian', 'paid', 'exam'],
+    ['exam-completed', 'Menunggu hasil seleksi (daring)', 'paid', 'bill',
+      { exam: { mode: 'online', session: 'online-morning', completed: true } }],
+    ['exam-documents-completed', 'Menunggu hasil seleksi', 'waiting', 'waiting',
+      { exam: { completed: true } }, ['pbt-documents']]
+  ]],
+  ['Data rapor', ['report'], [
+    ['report-card', 'Isi nilai dan unggah berkas rapor', 'paid']
+  ]],
+  ['Unggah dokumen', ['upload'], [
     ['upload', 'Unggah berkas', 'paid'],
     ['upload-ready', 'Berkas dipilih', 'paid', 'upload', { photoReady: true }],
-    ['review', 'Tinjau dan kirim berkas', 'paid'],
-    ['sent', 'Dokumen terkirim', 'waiting'],
-    ['replacement-ready', 'Berkas revisi dipilih', 'revision', 'replace', { replacementReady: true }]
+    ['review', 'Tinjau dan kirim berkas', 'paid', 'review', { photoReady: true }]
   ]],
-  ['Menu mobile', [
-    ['menu-public', 'Menu publik'],
-    ['menu-detail', 'Menu detail program'],
-    ['menu-form', 'Menu formulir'],
-    ['menu-draft', 'Menu ringkasan draf'],
-    ['menu-pay', 'Menu tagihan', 'bill'],
-    ['menu-upload', 'Menu sebelum pengiriman', 'paid'],
-    ['menu-sent', 'Menu setelah pengiriman', 'waiting'],
-    ['menu-revision', 'Menu saat perlu revisi', 'revision']
+  ['Verifikasi berkas', ['report', 'upload'], [
+    ['waiting', 'Menunggu verifikasi', 'waiting'],
+    ['revision', 'Perlu revisi', 'revision'],
+    ['report-revision', 'Perbaiki data rapor', 'revision', 'report-card', {}, ['report']],
+    ['replace', 'Ganti dokumen', 'revision', 'replace', {}, ['upload']],
+    ['replacement-ready', 'Berkas revisi dipilih', 'revision', 'replace', { replacementReady: true }, ['upload']],
+    ['review-revision', 'Tinjau revisi', 'revision', 'review-revision', { replacementReady: true }, ['upload']],
+    ['waiting-revised', 'Menunggu verifikasi ulang', 'waiting', 'waiting', { revised: true }]
+  ]],
+  ['Hasil seleksi', null, [
+    ['accepted', 'Diterima', 'accepted'],
+    ['declined', 'Tidak diterima', 'declined'],
+    ['recommended', 'Tidak diterima · Ada rekomendasi', 'declined', 'declined', {}, ['exam']],
+    ['result-letter', 'Surat hasil seleksi', 'accepted', 'result-letter', {}, ['exam']],
+    ['letter', 'Surat penerimaan', 'accepted', 'letter', {}, ['report', 'upload']]
+  ]],
+  ['Daftar ulang', null, [
+    ['enrollment', 'Tagihan daftar ulang', 'accepted'],
+    ['enrollment-paid', 'Lunas · Akses Gateway', 'accepted', 'enrollment', { enrollment: { paid: true } }]
+  ]],
+  ['Pendaftaran saya dan undur diri', null, [
+    ['registrations', 'Beberapa pendaftaran'],
+    ['withdrawals', 'Daftar pengunduran diri', 'accepted'],
+    ['withdrawal', 'Ajukan undur diri', 'accepted'],
+    ['withdrawal-submitted', 'Pengunduran diri diajukan', 'accepted', 'withdrawal']
   ]]
-];
+].map(([name, selection, entries]) => [name, entries.map(([id, label, phase = 'draft', route = id, patch = {}, availableFor = selection]) =>
+  ({ id, label, route, patch: { phase, ...patch }, availableFor }))]);
 
-export const demoStates = new Map(sections.flatMap(([, entries]) =>
-  entries.map(([id, label, phase = 'draft', route = id, patch = {}]) => [id, { id, label, route, patch: { phase, ...patch } }])
-));
+export const demoStates = new Map(groups.flatMap(([, entries]) => entries.map(spec => [spec.id, spec])));
+export const demoAvailable = (spec, flow) => !spec.availableFor ||
+  spec.availableFor.includes(flow) || spec.availableFor.includes(demoFlows[flow].selection);
 
 export function mountDemoLinks(links) {
   const tools = document.querySelector('.demo-tools');
@@ -75,7 +86,7 @@ export function mountDemoLinks(links) {
   }
 }
 
-export function mountDemoControls({ active, onSelect, onExit }) {
+export function mountDemoControls({ active, activeFlow, context, onSelect, onExit }) {
   const toggle = document.querySelector('#demo-toggle');
   const panel = document.querySelector('#demo-panel');
   const closeButton = iconButton('close', 'Tutup daftar state');
@@ -92,27 +103,57 @@ export function mountDemoControls({ active, onSelect, onExit }) {
   panel.querySelector('.demo-panel-header').append(closeButton);
   panel.querySelector('.demo-navigation').append(mobileRestart);
   exit.hidden = !active;
-  info.textContent = active ? 'Pratinjau dimulai dari ' + active.label + '.' : 'Buka state untuk diuji tanpa mengubah progres pendaftaran.';
-  for (const [name, entries] of sections) {
-    const group = document.createElement('details');
-    group.className = 'demo-group';
-    group.open = active ? entries.some(([id]) => id === active.id) : name === sections[0][0];
-    const heading = document.createElement('summary');
-    heading.textContent = name;
-    const options = document.createElement('div');
-    options.className = 'demo-options';
-    for (const [id] of entries) {
-      const spec = demoStates.get(id);
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'demo-option';
-      button.textContent = spec.label;
-      if (active?.id === id) button.setAttribute('aria-current', 'true');
-      button.addEventListener('click', () => onSelect(spec));
-      options.append(button);
+  const flowPicker = document.createElement('div');
+  flowPicker.className = 'demo-flow-picker';
+  flowPicker.setAttribute('role', 'group');
+  flowPicker.setAttribute('aria-label', 'Pilih jalur demo');
+  const flowButtons = new Map(['pbt', 'rapor'].map(flow => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.slot = 'button';
+    button.textContent = demoFlows[flow].label;
+    button.addEventListener('click', () => {
+      selectedFlow = flow;
+      renderOptions(flow);
+    });
+    flowPicker.append(button);
+    return [flow, button];
+  }));
+  list.before(flowPicker);
+  let selectedFlow;
+
+  function renderOptions(flow) {
+    const current = activeFlow === flow ? active : null;
+    info.textContent = current ? demoFlows[flow].label + ' · Pratinjau ' + current.label
+      : demoFlows[flow].label + ' · Uji state tanpa mengubah progres pendaftaran.';
+    for (const [value, button] of flowButtons) {
+      button.dataset.variant = flow === value ? 'default' : 'outline';
+      button.setAttribute('aria-pressed', String(flow === value));
     }
-    group.append(heading, options);
-    list.append(group);
+    list.replaceChildren();
+    list.scrollTop = 0;
+    for (const [name, entries] of groups) {
+      const visible = entries.filter(spec => demoAvailable(spec, flow));
+      if (!visible.length) continue;
+      const group = document.createElement('details');
+      group.className = 'demo-group';
+      group.open = current ? visible.includes(current) : !list.childElementCount;
+      const heading = document.createElement('summary');
+      heading.textContent = name;
+      const options = document.createElement('div');
+      options.className = 'demo-options';
+      for (const spec of visible) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'demo-option';
+        button.textContent = spec.label;
+        if (current === spec) button.setAttribute('aria-current', 'true');
+        button.addEventListener('click', () => onSelect(spec, flow));
+        options.append(button);
+      }
+      group.append(heading, options);
+      list.append(group);
+    }
   }
 
   function close({ focus = false } = {}) {
@@ -125,6 +166,9 @@ export function mountDemoControls({ active, onSelect, onExit }) {
   toggle.addEventListener('click', event => {
     if (!panel.hidden) { close(); return; }
     panel.toggleAttribute('data-keyboard', event.detail === 0);
+    const current = context();
+    flowPicker.hidden = Boolean(current.flow);
+    renderOptions(current.flow ?? selectedFlow ?? current.preferred ?? 'pbt');
     panel.hidden = false;
     toggle.setAttribute('aria-expanded', 'true');
     closeButton.focus({ preventScroll: true });

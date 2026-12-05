@@ -5,6 +5,28 @@ export { icon };
 let sequence = 0;
 let openChoice;
 
+export function markRequired(label) {
+  const marker = document.createElement('span');
+  marker.className = 'required-mark';
+  marker.setAttribute('aria-hidden', 'true');
+  marker.textContent = ' *';
+  (label.querySelector('.copy') ?? label).append(marker);
+}
+
+export function checkbox({ required = false } = {}) {
+  const control = document.createElement('span');
+  control.dataset.slot = 'checkbox';
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.required = required;
+  const indicator = document.createElement('span');
+  indicator.dataset.slot = 'checkbox-indicator';
+  indicator.setAttribute('aria-hidden', 'true');
+  indicator.append(icon('check'));
+  control.append(input, indicator);
+  return { control, input };
+}
+
 export function iconButton(name, label) {
   const button = document.createElement('button');
   button.type = 'button';
@@ -143,7 +165,9 @@ export function selectMenu(field, spec, onSelect) {
     });
     panel.append(...buttons);
     panel.addEventListener('pointerdown', event => { if (event.pointerType === 'mouse') event.preventDefault(); });
-    document.body.append(panel);
+    const dialog = trigger.closest('dialog[open]');
+    (dialog ?? document.body).append(panel);
+    dialog?.addEventListener('close', () => close(true), { signal });
     position();
     if (!panel) return;
     trigger.setAttribute('aria-expanded', 'true');

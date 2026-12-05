@@ -52,13 +52,16 @@ export function mountMobileNavigation(stage, { label, groups, footer, linkFor, c
     nav.append(list);
   }
 
-  const drawerFooter = document.createElement('footer');
-  drawerFooter.className = 'mobile-drawer-footer';
-  for (const item of footer) {
-    const link = menuLink(item, item.primary ? 'web-primary' : 'review-edit');
-    drawerFooter.append(link);
+  drawer.append(drawerHeader, nav);
+  if (footer.length) {
+    const drawerFooter = document.createElement('footer');
+    drawerFooter.className = 'mobile-drawer-footer';
+    for (const item of footer) {
+      const link = menuLink(item, item.primary ? 'web-primary' : 'review-edit');
+      drawerFooter.append(link);
+    }
+    drawer.append(drawerFooter);
   }
-  drawer.append(drawerHeader, nav, drawerFooter);
   stage.append(drawer);
 
   function menuLink(item, className) {

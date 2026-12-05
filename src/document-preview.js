@@ -25,12 +25,22 @@ function examplePath(name) {
   return example ? sitePath('/assets/contoh-berkas/' + example) : null;
 }
 
-export function documentMedia(name, { upload, replaced } = {}) {
-  const source = replaced ? null : examplePath(name);
+export function documentMedia(name, { upload, replaced, replacementSample, sample } = {}) {
+  if (upload) return {
+    sample: false,
+    imageUrl: upload.image ? upload.url : null,
+    pdfUrl: upload.image ? null : upload.url
+  };
+  if (sample && documentKind(name) === 'photo') return {
+    sample: true, imageUrl: sitePath('/assets/contoh-berkas/pas-foto.jpg'), pdfUrl: null
+  };
+  const source = replacementSample
+    ? sitePath('/assets/contoh-berkas/kelulusan-revisi')
+    : !replaced && examplePath(name);
   return {
     sample: Boolean(source),
-    imageUrl: source ? source + '.png' : upload?.image ? upload.url : null,
-    pdfUrl: source ? source + '.pdf' : upload && !upload.image ? upload.url : null
+    imageUrl: source ? source + '.png' : null,
+    pdfUrl: source ? source + '.pdf' : null
   };
 }
 
@@ -98,6 +108,29 @@ export async function showPdfPreview(body, url, thumbnail = false) {
   }
 }
 
+export function documentThumbnail({ name, file, media, open }) {
+  const view = document.createElement('button');
+  view.type = 'button';
+  view.className = 'upload-preview-trigger';
+  view.setAttribute('aria-haspopup', 'dialog');
+  view.setAttribute('aria-label', 'Perbesar pratinjau ' + name.toLowerCase());
+  view.addEventListener('click', () => open({ name, file, ...media }));
+  if (media.imageUrl) {
+    const image = document.createElement('img');
+    image.className = 'upload-photo-preview';
+    image.alt = '';
+    image.src = media.imageUrl;
+    view.append(image);
+  } else {
+    const thumbnail = document.createElement('span');
+    thumbnail.className = 'upload-pdf-preview';
+    view.append(thumbnail);
+    showPdfPreview(thumbnail, media.pdfUrl, true);
+  }
+  view.append(icon('eye'));
+  return view;
+}
+
 export function showReplacementPreview(stage, selection) {
   const placeholder = stage.querySelector('[data-layer="Replacement ready"] > [data-layer="Preview"]');
   if (!placeholder) return;
@@ -116,6 +149,7 @@ export function showReplacementPreview(stage, selection) {
     const link = panel.querySelector('a');
     link.href = media.pdfUrl;
     link.hidden = false;
+    if (media.sample) link.textContent = 'Buka PDF contoh';
   }
   showPreview(panel.querySelector('.document-preview-body'), name, media);
   placeholder.replaceWith(panel);
@@ -149,26 +183,52 @@ export function showSubmittedDocument(stage, [name, file], selection, revisionLi
   showPreview(page.querySelector('.document-preview-body'), name, media);
   if (revisionLink) {
     revisionLink.classList.add('web-primary');
-    revisionLink.textContent = 'Perbaiki dokumen';
+    revisionLink.textContent = documentKind(name) === 'report' ? 'Perbaiki rapor' : 'Perbaiki dokumen';
     page.querySelector('.submitted-detail-card').append(revisionLink);
   }
   content.replaceChildren(page);
+}
+
+let previewCount = 0;
+
+export function documentConfirmationFiles(files) {
+  const list = document.createElement('ul');
+  list.className = 'confirmation-file-list';
+  let open;
+  for (const details of files) {
+    const row = document.createElement('li');
+    const name = document.createElement('strong');
+    name.textContent = details.name;
+    const link = document.createElement('button');
+    link.type = 'button';
+    link.className = 'portal-text-link';
+    link.setAttribute('aria-haspopup', 'dialog');
+    link.textContent = details.file;
+    link.addEventListener('click', () => {
+      open ??= createDocumentPreview(list.closest('dialog'));
+      open(details);
+    });
+    row.append(name, link);
+    list.append(row);
+  }
+  return list;
 }
 
 export function createDocumentPreview(stage) {
   const dialog = document.createElement('dialog');
   dialog.className = 'document-preview';
   dialog.dataset.slot = 'dialog-content';
-  dialog.setAttribute('aria-labelledby', 'document-preview-title');
-  dialog.setAttribute('aria-describedby', 'document-preview-filename');
+  const id = 'document-preview-' + ++previewCount;
+  dialog.setAttribute('aria-labelledby', id + '-title');
+  dialog.setAttribute('aria-describedby', id + '-filename');
   dialog.innerHTML = `
     <header data-slot="dialog-header">
       <div>
-        <h2 id="document-preview-title" data-slot="dialog-title"></h2>
-        <p id="document-preview-filename" data-slot="dialog-description"></p>
+        <h2 id="${id}-title" data-slot="dialog-title"></h2>
+        <p id="${id}-filename" data-slot="dialog-description"></p>
       </div>
     </header>
-    <div class="document-preview-body"></div>
+    <div class="document-preview-body" data-slot="dialog-body"></div>
     <footer data-slot="dialog-footer">
       <a class="document-pdf-action" data-slot="button" data-variant="outline" target="_blank" rel="noopener">Buka PDF</a>
     </footer>
@@ -178,7 +238,7 @@ export function createDocumentPreview(stage) {
   close.addEventListener('click', () => dialog.close());
   dialog.querySelector('header').append(close);
   const title = dialog.querySelector('h2');
-  const filename = dialog.querySelector('#document-preview-filename');
+  const filename = dialog.querySelector('#' + id + '-filename');
   const body = dialog.querySelector('.document-preview-body');
   const footer = dialog.querySelector('footer');
   const pdf = footer.querySelector('a');
@@ -190,9 +250,40 @@ export function createDocumentPreview(stage) {
     showPreview(body, name, { imageUrl, pdfUrl, sample });
     footer.hidden = !pdfUrl;
     dialog.toggleAttribute('data-photo', Boolean(imageUrl && !pdfUrl));
-    if (pdfUrl) pdf.href = pdfUrl;
+    if (pdfUrl) {
+      pdf.href = pdfUrl;
+      pdf.textContent = sample ? 'Buka PDF contoh' : 'Buka PDF';
+    }
     dialog.showModal();
   };
+}
+
+export function documentSelectButton(name, controls, onSelect) {
+  const select = document.createElement('button');
+  select.type = 'button';
+  select.className = 'document-select';
+  select.setAttribute('aria-label', 'Pilih berkas ' + name);
+  select.setAttribute('aria-controls', controls);
+  select.addEventListener('click', onSelect);
+  return select;
+}
+
+export function documentViewButton(name, getDetails, openDocument, label = 'Lihat berkas') {
+  const view = document.createElement('button');
+  view.type = 'button';
+  view.className = 'document-view';
+  view.dataset.slot = 'button';
+  view.dataset.variant = 'ghost';
+  view.setAttribute('aria-haspopup', 'dialog');
+  view.setAttribute('aria-label', label + ' ' + name);
+  const eye = icon('eye');
+  eye.dataset.icon = 'inline-start';
+  view.append(eye, label);
+  view.addEventListener('click', () => {
+    const { file, media } = getDetails();
+    openDocument({ name, file: media.sample ? file.split(' · ')[0] + ' · Berkas contoh' : file, ...media });
+  });
+  return view;
 }
 
 export function wireReadyDocuments(stage, getSelection, openDocument, uploadTarget) {
@@ -205,35 +296,15 @@ export function wireReadyDocuments(stage, getSelection, openDocument, uploadTarg
     const kind = documentKind(name);
     if (!kind || !badge || !file || row.hasAttribute('data-action')) continue;
     if (uploadTarget && (!uploadTarget.only || uploadTarget.only === kind)) {
-      const select = document.createElement('button');
-      select.type = 'button';
-      select.className = 'document-select';
-      select.setAttribute('aria-label', 'Pilih berkas ' + name);
+      const select = documentSelectButton(name, 'document-upload', event => uploadTarget.select(kind, event.detail > 0));
       if (!uploadTarget.only) select.setAttribute('aria-pressed', String(kind === uploadTarget.kind));
-      select.setAttribute('aria-controls', 'document-upload');
-      select.addEventListener('click', event => uploadTarget.select(kind, event.detail > 0));
       row.classList.add('document-upload-row');
       row.prepend(select);
     }
     if (row.dataset.layer.startsWith('Dokumen / Belum diunggah') && !badge.classList.contains('pmb-success-badge')) continue;
     const media = documentMedia(name, getSelection(name));
 
-    const view = document.createElement('button');
-    view.type = 'button';
-    view.className = 'document-view';
-    view.dataset.slot = 'button';
-    view.dataset.variant = 'ghost';
-    view.setAttribute('aria-haspopup', 'dialog');
-    view.setAttribute('aria-label', 'Lihat berkas ' + name);
-    const eye = icon('eye');
-    eye.dataset.icon = 'inline-start';
-    view.append(eye, 'Lihat berkas');
-    view.addEventListener('click', () => openDocument({
-      name,
-      file: media.sample ? file.split(' · ')[0] + ' · Berkas contoh' : file,
-      ...media
-    }));
     badge.parentElement.classList.add('document-view-group');
-    badge.after(view);
+    badge.after(documentViewButton(name, () => ({ file, media }), openDocument));
   }
 }

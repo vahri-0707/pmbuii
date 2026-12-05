@@ -1,15 +1,16 @@
 import { icon, iconButton } from './controls.js';
+import { documentKind } from './document-preview.js';
 import { allowsMotion } from './feedback.js';
+import { activeCbtRecommendation, cbtStatus, registrationPaymentTask, usesCbtFlow, usesExamSelection, usesReportSelection } from './registrations.js';
 
 const paymentNextSteps = {
-  paid: ['Unggah dokumen persyaratan', 'Lengkapi berkas, lalu tinjau dan kirim pendaftaran untuk diverifikasi.'],
   waiting: ['Pantau verifikasi dokumen', 'Tim PMB sedang memeriksa berkas yang sudah kamu kirim.'],
   revision: ['Periksa dokumen yang perlu direvisi', 'Buka ringkasan untuk melihat catatan tim PMB dan mengganti berkas yang ditolak.'],
   accepted: ['Lanjutkan daftar ulang', 'Buka hasil seleksi untuk melihat panduan daftar ulang dan surat penerimaan.'],
   declined: ['Tinjau hasil seleksi', 'Buka ringkasan untuk membaca hasil seleksi dan melihat pilihan jalur lain.']
 };
 
-export function wirePaymentConfirmation(stage, { phase, applicant, method, invoiceNumber }) {
+export function wirePaymentConfirmation(stage, { record, applicant, method, invoiceNumber }) {
   const original = stage.querySelector('[data-layer="Virtual account instructions"]');
   const action = original?.querySelector('[data-layer="Action / Cek status pembayaran"]');
   if (!action) return;
@@ -65,7 +66,10 @@ export function wirePaymentConfirmation(stage, { phase, applicant, method, invoi
       <p class="payment-next-description" data-slot="card-description"></p>
     </div>
   `;
-  const [title, description] = paymentNextSteps[phase];
+  const exam = cbtStatus(record);
+  const task = record.phase === 'paid' ? registrationPaymentTask(record) : null;
+  const [title, description] = exam ? [exam.label, exam.description]
+    : task ? [task.title, task.description] : paymentNextSteps[record.phase];
   next.querySelector('h2').textContent = title;
   next.querySelector('.payment-next-description').textContent = description;
   action.style.removeProperty('width');
@@ -78,11 +82,6 @@ export function wirePaymentConfirmation(stage, { phase, applicant, method, invoi
 }
 
 const portalNotices = {
-  paid: {
-    title: 'Pembayaran formulir lunas',
-    message: 'Pembayaran sudah tercatat. Kamu bisa melengkapi dokumen persyaratan.',
-    next: ['upload', 'Lanjut unggah berkas']
-  },
   waiting: {
     title: 'Dokumen sedang diverifikasi',
     message: 'Tim PMB sedang memeriksa berkas yang sudah kamu kirim.',
@@ -106,12 +105,106 @@ const portalNotices = {
   }
 };
 
-export function wirePortalNotifications(stage, phase, onNext) {
+function summaryNotice(record) {
+  const { phase, enrollment, withdrawal, revised } = record;
+  if (withdrawal) return {
+    title: 'Pengunduran diri diajukan', description: 'Pantau status pengajuan pengunduran diri di Portal PMB.',
+    variant: 'warning', glyph: 'clock', action: ['withdrawal', 'Lihat pengajuan']
+  };
+  if (phase === 'accepted') {
+    const letter = usesCbtFlow(record) ? 'surat hasil' : 'surat penerimaan';
+    const description = enrollment?.submittedAt ? 'Pantau verifikasi data registrasi di halaman Daftar ulang.'
+      : enrollment?.gatewayReady ? 'Buka UII Personal melalui halaman Daftar ulang untuk mengisi data registrasi.'
+        : enrollment?.paid ? 'Buka halaman Daftar ulang untuk memverifikasi akun di Gateway demo.'
+          : `Buka ${letter}, lalu lanjutkan ke Daftar ulang untuk melihat tagihan biaya pendidikan.`;
+    return { title: 'Diterima', description, variant: 'success', glyph: 'check' };
+  }
+  if (phase === 'declined') {
+    if (activeCbtRecommendation(record)) return {
+      title: 'Tidak diterima dengan rekomendasi',
+      description: 'Baca surat hasil, lalu pilih dan konfirmasi satu program studi rekomendasi sebelum tenggat.',
+      variant: 'warning', glyph: 'circleAlert'
+    };
+    const description = usesCbtFlow(record) ? 'Baca surat hasil seleksi. Kamu bisa mencari jalur atau gelombang lain yang masih dibuka.'
+      : 'Kamu bisa melihat pilihan jalur atau gelombang lain yang masih dibuka.';
+    return { title: 'Tidak diterima', description, variant: 'destructive', glyph: 'circleAlert' };
+  }
+  if (phase === 'revision') {
+    const report = usesReportSelection(record);
+    return {
+      title: '1 dokumen perlu diperbaiki.',
+      description: (report ? 'Periksa nilai dan berkas rapor.' : 'Ijazah atau surat keterangan lulus kurang jelas.') +
+        ' Kirim revisi sebelum 20 November 2026, 23.59 WIB.',
+      variant: 'warning', glyph: 'triangleAlert',
+      action: report ? ['report-card', 'Perbaiki rapor'] : ['replace', 'Perbaiki dokumen']
+    };
+  }
+  const exam = cbtStatus(record);
+  if (exam) return { title: exam.label, description: exam.description, glyph: 'clock' };
+  if (phase === 'waiting') return {
+    title: revised ? 'Menunggu verifikasi ulang' : 'Menunggu verifikasi',
+    description: (usesReportSelection(record) ? 'Tim PMB akan memeriksa nilai rapor dan berkas pendaftaranmu.'
+      : 'Tim PMB akan memeriksa dokumenmu.') + ' Pantau portal dan email untuk pembaruan berikutnya.',
+    glyph: 'clock'
+  };
+  if (!usesExamSelection(record)) return null;
+  if (phase === 'draft') return {
+    title: 'Formulir belum lengkap', description: 'Lengkapi formulir dan pilih jadwal ujian untuk membuat tagihan.', glyph: 'note'
+  };
+  if (phase === 'bill') return {
+    title: 'Menunggu pembayaran', description: 'Lunasi tagihan formulir untuk melanjutkan ke tahap seleksi.', glyph: 'wallet'
+  };
+  const task = registrationPaymentTask(record);
+  return { title: task.title, description: task.description, glyph: 'clock' };
+}
+
+export function showRegistrationStatusNotice(stage, record, linkForAction) {
+  const progress = stage.querySelector('.registration-progress');
+  if (!progress) return;
+  const notice = summaryNotice(record);
+  if (!notice) return;
+  const original = progress.parentElement.querySelector(':scope > [data-slot="alert"]');
+  const panel = document.createElement('section');
+  panel.className = 'registration-status-notice';
+  panel.dataset.slot = 'alert';
+  panel.dataset.variant = notice.variant ?? 'default';
+  panel.setAttribute('aria-labelledby', 'summary-status-notice-title');
+  panel.innerHTML = `
+    <div class="registration-status-notice-copy">
+      <h2 id="summary-status-notice-title" data-slot="alert-title"></h2>
+      <p data-slot="alert-description"></p>
+    </div>`;
+  panel.querySelector('h2').append(icon(notice.glyph), notice.title);
+  panel.querySelector('p').textContent = notice.description;
+  if (notice.action) {
+    const [route, label] = notice.action;
+    const link = linkForAction(route);
+    link.className = 'web-primary';
+    link.append(label, icon('arrowRight'));
+    panel.append(link);
+  }
+  if (original) original.replaceWith(panel);
+  else progress.before(panel);
+}
+
+export function wirePortalNotifications(stage, record, onNext) {
+  const { phase } = record;
   const header = stage.querySelector(':scope > header, .portal-toolbar');
   const anchor = header?.querySelector(':scope > :is([data-layer="Identitas pendaftar"], [data-layer="Buka navigasi"], [data-layer="Tutup menu"])');
   if (!anchor || !('showPopover' in HTMLElement.prototype)) return;
 
-  const notice = portalNotices[phase];
+  let notice = portalNotices[phase];
+  const exam = cbtStatus(record);
+  if (exam && phase === 'waiting') {
+    notice = { title: exam.label, message: exam.description, next: ['waiting', exam.action] };
+  }
+  if (phase === 'paid') {
+    const task = registrationPaymentTask(record);
+    notice = { title: exam?.label ?? 'Pembayaran formulir lunas', message: task.description, next: [task.route, task.action] };
+  }
+  if (phase === 'revision' && usesReportSelection(record)) {
+    notice = { ...notice, message: 'Data atau berkas rapor perlu diperbaiki.', next: ['report-card', 'Perbaiki rapor'] };
+  }
   const trigger = iconButton('bell', 'Notifikasi pendaftaran');
   trigger.classList.add('notification-trigger');
   trigger.title = 'Notifikasi pendaftaran';
@@ -207,7 +300,7 @@ export function wireReviewEdit(stage, onEdit) {
   actions.append(submit, edit);
 }
 
-export function showSubmittedDocuments(stage, documents, linkForDocument, phase) {
+export function showSubmittedDocuments(stage, documents, linkForDocument, { phase, revised, revisionKind, revisedKinds = [revisionKind], separateVerification }) {
   const status = stage.querySelector('[data-layer="Registration status"]');
   const count = status?.querySelector('[data-layer="Document count"]');
   const resultCard = stage.querySelector('[data-layer="Selection result"]');
@@ -225,9 +318,20 @@ export function showSubmittedDocuments(stage, documents, linkForDocument, phase)
     section.setAttribute('aria-labelledby', heading.id);
     section.append(heading);
   }
+  if (separateVerification) {
+    const verification = document.createElement('p');
+    verification.dataset.slot = 'field-description';
+    verification.textContent = revised ? 'Berkas menunggu verifikasi ulang.' : 'Berkas menunggu verifikasi.';
+    section.append(verification);
+  }
   const list = document.createElement('ul');
   list.setAttribute('role', 'list');
   section.append(list);
+  const awaitingRecheck = phase === 'waiting' && revised;
+  const showVerification = phase === 'revision' || awaitingRecheck;
+  const [revisionTone, revisionLabel] = awaitingRecheck
+    ? ['default', 'Menunggu verifikasi ulang']
+    : ['warning', 'Perlu revisi'];
   for (const [title, filename] of documents) {
     const item = document.createElement('li');
     const link = linkForDocument(title);
@@ -245,12 +349,13 @@ export function showSubmittedDocuments(stage, documents, linkForDocument, phase)
     fileIcon.className = 'submitted-document-icon';
     fileIcon.append(icon('note'));
     link.append(fileIcon, copy);
-    if (phase === 'revision') {
-      const needsRevision = title === 'Ijazah / surat keterangan lulus';
+    if (showVerification) {
+      const kind = documentKind(title);
+      const flagged = awaitingRecheck ? revisedKinds.includes(kind) : kind === revisionKind;
       const badge = document.createElement('span');
       badge.dataset.slot = 'badge';
-      badge.dataset.variant = needsRevision ? 'warning' : 'success';
-      badge.textContent = needsRevision ? 'Perlu revisi' : 'Terverifikasi';
+      badge.dataset.variant = flagged ? revisionTone : 'success';
+      badge.textContent = flagged ? revisionLabel : 'Terverifikasi';
       titleRow.append(badge);
     }
     link.append(icon('chevronRight'));

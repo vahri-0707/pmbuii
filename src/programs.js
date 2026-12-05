@@ -86,11 +86,12 @@ export const programs = Object.fromEntries(Object.entries(programsByFaculty).fla
 ));
 export const demoProgramSlugs = ['informatika', 'teknik-industri', 'teknik-elektro'];
 
-export function enrichProgramCards(frame) {
+export function enrichProgramCards(frame, programTracks) {
   const discovery = frame[5].find(node => node[1] === 'Program discovery');
   const results = discovery?.[5].find(node => node[1] === 'Program results');
   const template = results?.[5].find(node => node[1] === 'Card / Program studi');
   if (!template) return frame;
+  const templateDescription = programs.informatika.description;
   const entries = Object.entries(programs).sort(([, a], [, b]) =>
     a.level.localeCompare(b.level) || a.name.localeCompare(b.name, 'id')
   );
@@ -99,14 +100,15 @@ export function enrichProgramCards(frame) {
     const copy = {
       'Informatika': program.name,
       'Fakultas Teknologi Industri': program.faculty,
-      [programs.informatika.description]: program.description,
+      [templateDescription]: program.description,
       'Sarjana · S1': `${levelNames[program.level]} · ${program.level}`,
       'Unggul': program.accreditation,
-      'Gelombang 2 · PBT': program.demoAdmission ? 'Gelombang 2 · PBT' : 'Informasi resmi UII',
+      'Gelombang 2 · PBT': program.demoAdmission ? 'Gelombang 2 · ' + programTracks(slug).join(' / ') : 'Informasi resmi UII',
       'Pendaftaran dibuka': program.demoAdmission ? 'Pendaftaran demo dibuka' : 'Lihat detail pendaftaran'
     };
     function specialize(layer) {
       layer[0] += ':' + slug;
+      if (layer[1] === templateDescription) layer[1] = 'Program description';
       if (Object.hasOwn(copy, layer[4].t)) layer[4].t = copy[layer[4].t];
       if (layer[1] === 'Badge / success-' && program.accreditation !== 'Unggul') layer[1] = 'Badge / neutral-';
       layer[5]?.forEach(specialize);

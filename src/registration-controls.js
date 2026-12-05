@@ -1,10 +1,7 @@
-import { icon, selectMenu } from './controls.js';
+import { icon, markRequired, selectMenu } from './controls.js';
 import { programs } from './programs.js';
-import { canRequestWithdrawal, registrationCodes, registrationListLabel, registrationStatus,
-  registrationSummaryRoute, requiredProgramChoices, withdrawalListLabel, withdrawalPrograms, withdrawalStatus } from './registrations.js';
-
-const formatFee = new Intl.NumberFormat('id-ID');
-export const demoFee = 'Rp' + formatFee.format(300000);
+import { admittedProgram, applicationFee, canRequestWithdrawal, programChoiceAllowed, programChoiceLimits, registrationCodes, registrationListLabel,
+  registrationNextStep, registrationStatus, registrationSummaryRoute, usesCbtFlow, withdrawalListLabel, withdrawalPrograms, withdrawalStatus } from './registrations.js';
 
 function programChoiceNames(choices) {
   return choices.map(slug => Object.hasOwn(programs, slug) ? programs[slug].name : '');
@@ -98,12 +95,12 @@ function showEmptyOverview(container, page, drafts, entries, portalLink) {
   ] : invoices ? [
     ['Buat tagihan', 'Pilih prodi dan lengkapi formulir pendaftaran.'],
     ['Bayar tagihan', 'Ikuti petunjuk sesuai metode pembayaran.'],
-    ['Unggah berkas', 'Lanjutkan setelah pembayaran terkonfirmasi.']
+    ['Lanjutkan seleksi', 'Ikuti langkah sesuai jalur setelah pembayaran terkonfirmasi.']
   ] : [
     ['Pilih program studi', 'Cek jalur, jadwal, dan syarat masuk.'],
     ['Isi formulir', 'Lengkapi data diri dan buat tagihan.'],
     ['Bayar formulir', 'Selesaikan pembayaran sesuai tagihan.'],
-    ['Unggah dokumen', 'Kirim berkas dan pantau status verifikasi.']
+    ['Ikuti seleksi', 'Ikuti ujian atau lengkapi rapor sesuai jalur yang dipilih.']
   ];
   container.className = 'registration-overview';
   container.innerHTML = `
@@ -157,6 +154,7 @@ function showEmptyOverview(container, page, drafts, entries, portalLink) {
 export function showRegistrationList(stage, page, records, entries, portalLink) {
   const invoices = page === 'invoices';
   const withdrawals = page === 'withdrawals';
+  const applications = !invoices && !withdrawals;
   const content = stage.querySelector('[data-layer="Main content"], [data-layer="Main"]');
   const view = document.createElement('div');
   view.className = 'registration-list';
@@ -200,8 +198,10 @@ export function showRegistrationList(stage, page, records, entries, portalLink) 
   table.setAttribute('role', 'table');
   table.setAttribute('aria-labelledby', 'registration-page-title');
   const columns = [invoices ? 'Tagihan' : 'Pendaftaran', withdrawals ? 'Program studi' : 'Pilihan prodi',
-    ...(invoices ? ['Total'] : []), withdrawals ? 'Status pengajuan' : 'Status', 'Aksi'];
-  const cellNames = ['reference', 'programs', ...(invoices ? ['total'] : []), 'status', 'action'];
+    ...(invoices ? ['Total'] : []), withdrawals ? 'Status pengajuan' : 'Status',
+    ...(applications ? ['Proses selanjutnya'] : []), 'Aksi'];
+  const cellNames = ['reference', 'programs', ...(invoices ? ['total'] : []), 'status',
+    ...(applications ? ['next-step'] : []), 'action'];
   const head = table.createTHead();
   head.dataset.slot = 'table-header';
   const header = head.insertRow();
@@ -216,6 +216,7 @@ export function showRegistrationList(stage, page, records, entries, portalLink) 
     header.append(title);
   }
   if (invoices) table.classList.add('registration-table-invoices');
+  if (applications) table.classList.add('registration-table-applications');
   const body = table.createTBody();
   body.dataset.slot = 'table-body';
   const dataRows = [];
@@ -250,13 +251,22 @@ export function showRegistrationList(stage, page, records, entries, portalLink) 
     } else {
       choices.textContent = 'Belum dipilih';
     }
-    if (invoices) row.insertCell().textContent = demoFee;
+    if (invoices) row.insertCell().textContent = applicationFee(record.offer);
     const [status, tone, route, action] = withdrawals ? withdrawalStatus(record) : registrationStatus(record);
     const badge = document.createElement('span');
     badge.dataset.slot = 'badge';
     badge.dataset.variant = invoices ? record.phase === 'bill' ? 'warning' : 'success' : tone;
     badge.textContent = invoices ? record.phase === 'bill' ? 'Belum bayar' : 'Lunas' : status;
-    row.insertCell().append(badge);
+    if (applications && action === 'Pilih rekomendasi') badge.classList.add('recommendation-badge');
+    const state = row.insertCell();
+    state.append(badge);
+    if (applications && !record.withdrawal && record.phase === 'accepted' && usesCbtFlow(record)) {
+      const program = document.createElement('small');
+      program.className = 'registration-table-meta';
+      program.textContent = admittedProgram(record)?.name ?? '';
+      state.append(program);
+    }
+    if (applications) row.insertCell().textContent = registrationNextStep(record);
 
     const actionRoute = invoices ? 'pay' : route;
     const link = portalLink(actionRoute, 'registration-' + record.id, entries, record);
@@ -264,11 +274,27 @@ export function showRegistrationList(stage, page, records, entries, portalLink) 
     link.dataset.variant = 'outline';
     const actionLabel = invoices ? 'Lihat tagihan' : route === 'upload' ? 'Unggah berkas' : action;
     const actionIcon = icon(withdrawals && !record.withdrawal ? 'note'
-      : { form: 'note', pay: 'wallet', upload: 'upload', replace: 'upload' }[actionRoute] || 'eye');
+      : { form: 'note', pay: 'wallet', upload: 'upload', replace: 'upload', 'report-card': 'note', exam: 'note',
+          'result-letter': 'note', enrollment: actionLabel === 'Biaya pendidikan' ? 'wallet' : 'arrowRight' }[actionRoute] || 'eye');
     actionIcon.dataset.icon = 'inline-start';
     link.append(actionIcon, actionLabel);
     link.setAttribute('aria-label', actionLabel + ' · ' + (invoices ? codes.invoice : codes.registration));
-    row.insertCell().append(link);
+    const actions = row.insertCell();
+    actions.append(link);
+    if (applications && !record.withdrawal && usesCbtFlow(record) &&
+        (record.phase === 'accepted' || (record.phase === 'declined' && route !== 'result-letter'))) {
+      const letter = portalLink('result-letter', 'registration-letter-' + record.id, entries, record);
+      letter.classList.add('registration-row-action');
+      letter.dataset.variant = 'outline';
+      letter.setAttribute('aria-label', 'Surat hasil · ' + codes.registration);
+      const file = icon('note');
+      file.dataset.icon = 'inline-start';
+      letter.append(file, 'Surat hasil');
+      const group = document.createElement('div');
+      group.className = 'registration-row-actions';
+      group.append(letter, link);
+      actions.append(group);
+    }
     Array.from(row.cells).forEach((cell, index) => {
       cell.dataset.label = cell === choices && admitted ? 'Prodi diterima' : columns[index];
       cell.dataset.column = cellNames[index];
@@ -348,7 +374,7 @@ export function wireProgramChoices(stage, record, readOnly, save) {
   const summaryChoices = document.createElement('div');
   summaryChoices.className = 'program-choice-summary';
   summary.querySelector(':scope > [data-slot="badge"]')?.replaceWith(summaryChoices);
-  const updateSummary = () => summaryChoices.replaceChildren(orderedProgramList(programChoiceNames(record.choices)));
+  const updateSummary = () => summaryChoices.replaceChildren(orderedProgramList(programChoiceNames(record.choices.filter(Boolean))));
   updateSummary();
   if (readOnly || !payment) return;
 
@@ -359,63 +385,73 @@ export function wireProgramChoices(stage, record, readOnly, save) {
   card.innerHTML = `
     <div>
       <h2 id="program-choice-title">2. Pilihan program studi</h2>
-      <p id="program-choice-hint">Pilih tiga prodi berbeda sesuai urutan prioritasmu.</p>
+      <p id="program-choice-hint" data-slot="field-description"></p>
     </div>
-    <div class="program-choice-fields"></div>
-    <p id="program-choice-error" tabindex="-1" role="alert" hidden>Lengkapi ketiga pilihan prodi sebelum membuat tagihan.</p>
+    <div class="program-choice-fields" data-slot="field-group"></div>
+    <p id="program-choice-error" class="field-error" tabindex="-1" role="alert" hidden>Lengkapi pilihan wajib. Gunakan prodi yang berbeda dan tersedia di jalur ini.</p>
   `;
   const rows = card.querySelector('.program-choice-fields');
   const error = card.querySelector('#program-choice-error');
-  const updateChoices = focusIndex => {
-    rows.replaceChildren();
-    for (let index = 0; index < requiredProgramChoices; index++) {
-      const selected = record.choices[index];
-      const line = document.createElement('div');
-      line.className = 'program-choice-row';
-      line.dataset.slot = 'field';
-      const label = document.createElement('label');
-      label.htmlFor = 'program-choice-' + index;
-      label.textContent = 'Pilihan ' + (index + 1);
-      const control = document.createElement('div');
-      control.dataset.layer = 'Input control';
-      control.className = 'program-choice-trigger';
-      const caption = document.createElement('span');
-      caption.className = 'copy';
-      const chevron = icon('chevronDown');
-      chevron.dataset.layer = 'Icon / chevron-down';
-      control.append(caption, chevron);
-      line.append(label, control);
-      const trigger = selectMenu(line, {
-        name: label.htmlFor,
-        label: label.textContent,
-        value: selected,
-        placeholder: 'Pilih program studi',
-        options: Object.entries(programs).filter(([, program]) => program.demoAdmission).map(([slug, program]) => {
-          const used = record.choices.indexOf(slug);
-          const other = used >= 0 && used !== index;
-          return {
-            value: slug,
-            label: program.name,
-            disabled: other && !selected,
-            detail: other ? (selected ? 'Tukar dengan pilihan ' : 'Sudah di pilihan ') + (used + 1) : undefined
-          };
-        })
+  const { min, max } = programChoiceLimits(record.offer);
+  card.querySelector('#program-choice-hint').textContent = max === 1
+    ? 'Jalur ini menyediakan satu pilihan, yaitu Kedokteran.'
+    : 'Pilihan pertama wajib. Kamu bisa menambahkan hingga dua prodi lain sesuai urutan prioritas.';
+  function changed(focusIndex) {
+    error.hidden = true;
+    save();
+    updateChoices(focusIndex);
+    updateSummary();
+  }
+  function updateChoices(focusIndex) {
+    const available = Object.entries(programs).filter(([slug]) => programChoiceAllowed(slug, record.offer));
+    rows.replaceChildren(...record.choices.map((selected, index) => {
+      const required = index < min;
+      const options = available.map(([slug, program]) => {
+        const used = record.choices.indexOf(slug);
+        const other = used >= 0 && used !== index;
+        return {
+          value: slug,
+          label: program.name,
+          disabled: other && !selected,
+          detail: other ? (selected ? 'Tukar dengan pilihan ' : 'Sudah di pilihan ') + (used + 1) : undefined
+        };
+      });
+      if (!required && selected) options.unshift({ value: '', label: 'Kosongkan pilihan' });
+      const label = 'Pilihan ' + (index + 1) + (required ? '' : ' (opsional)');
+      return programField('program-choice-' + index, label, {
+        required, value: selected, placeholder: 'Pilih program studi', options
       }, value => {
-        const previousIndex = record.choices.indexOf(value);
+        const previousIndex = value ? record.choices.indexOf(value) : -1;
         if (previousIndex >= 0 && previousIndex !== index) record.choices[previousIndex] = selected;
         record.choices[index] = value;
-        error.hidden = true;
-        save();
-        updateChoices(index);
-        updateSummary();
+        changed(index);
       });
-      trigger.id = label.htmlFor;
-      trigger.setAttribute('aria-required', 'true');
-      trigger.setAttribute('aria-describedby', 'program-choice-hint program-choice-error');
-      rows.append(line);
-    }
+    }));
     if (focusIndex !== undefined) rows.querySelectorAll('[role="combobox"]')[focusIndex]?.focus({ preventScroll: true });
-  };
+  }
   updateChoices();
   payment.before(card);
+}
+
+function programField(name, title, spec, onSelect) {
+  const field = document.createElement('div');
+  field.className = 'program-choice-row';
+  field.dataset.slot = 'field';
+  const label = document.createElement('label');
+  label.dataset.slot = 'field-label';
+  label.htmlFor = name;
+  label.textContent = title;
+  if (spec.required) markRequired(label);
+  const control = document.createElement('div');
+  control.dataset.layer = 'Input control';
+  control.className = 'program-choice-trigger';
+  const caption = document.createElement('span');
+  caption.className = 'copy';
+  control.append(caption, icon('chevronDown'));
+  field.append(label, control);
+  const trigger = selectMenu(field, { name, label: title, ...spec }, onSelect);
+  trigger.id = name;
+  if (spec.required) trigger.setAttribute('aria-required', 'true');
+  trigger.setAttribute('aria-describedby', 'program-choice-hint program-choice-error');
+  return field;
 }

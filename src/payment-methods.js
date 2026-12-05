@@ -1,4 +1,4 @@
-import { icon } from './controls.js';
+import { icon, markRequired } from './controls.js';
 import { filledPmbIcon } from './pmb-icons.js';
 import { sitePath } from './site-path.js';
 
@@ -34,6 +34,8 @@ export function paymentMethod(id) {
 export function wirePaymentChoices(stage, selectedId, onChange) {
   const original = stage.querySelector('[data-layer="Selected payment method"]');
   if (!original) return;
+  const title = original.parentElement.querySelector('h2');
+  if (title) markRequired(title);
   const hint = original.nextElementSibling.querySelector('.copy');
   const group = document.createElement('fieldset');
   group.className = 'payment-methods';
@@ -60,6 +62,7 @@ export function wirePaymentChoices(stage, selectedId, onChange) {
     `;
     const radio = label.querySelector('input');
     radio.value = id;
+    radio.required = true;
     radio.checked = method === selected;
     const title = label.querySelector('strong');
     title.id = 'method-' + id;

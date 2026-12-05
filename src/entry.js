@@ -2,7 +2,10 @@ import { finishPageLoad, showLoadError, startPageLoad } from './feedback.js';
 import { mountDemoLinks } from './demo.js';
 import { appPathname, sitePath } from './site-path.js';
 
-const gateway = /^\/gateway(?:\/|$)/.test(appPathname());
+import { personalRegistrationPath } from './enrollment-navigation.js';
+
+const path = appPathname().replace(/\/$/, '');
+const gateway = /^\/gateway(?:\/|$)/.test(path) && path !== personalRegistrationPath;
 startPageLoad(true);
 
 try {
