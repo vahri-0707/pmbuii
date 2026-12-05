@@ -4,7 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "prepare": "node prepare-pdfjs.mjs",
     "start": "node server.mjs",
     "build": "node build-pages.mjs"
+  },
+  "dependencies": {
+    "pdfjs-dist": "6.5.438"
   }
 }

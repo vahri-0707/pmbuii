@@ -1,10 +1,19 @@
-import { draw, firstText } from './render.js';
-import { closeChoices, icon, iconButton, selectMenu } from './controls.js';
-import { enrichProgramCards, programs } from './programs.js';
+import { draw, firstText, flatten } from './render.js';
+import { closeChoices, icon, iconButton, passwordToggle, selectMenu } from './controls.js';
+import { demoProgramSlugs, enrichProgramCards, faculties, levelNames, programs } from './programs.js';
 import { demoStates, mountDemoControls } from './demo.js';
-import { wirePaymentConfirmation, wirePortalNotifications, wireReviewEdit } from './portal-controls.js';
+import { wirePaymentConfirmation, wirePortalNotifications, wireReviewEdit, showSubmittedDocuments } from './portal-controls.js';
+import { defaultPaymentMethod, paymentMethod, wirePaymentChoices, wirePaymentInstructions } from './payment-methods.js';
 import { allowsMotion, announce, dismissNotice, fetchJSON, finishPageLoad, setTaskStatus, showLoadError, startPageLoad } from './feedback.js';
 import { appPathname, sitePath } from './site-path.js';
+import { createDocumentPreview, documentKind, documentMedia, documentName, showPdfPreview, showReplacementPreview, showSubmittedDocument, submittedDocumentRoute, wireReadyDocuments } from './document-preview.js';
+
+import { admittedProgram, applicantFrom, canRequestWithdrawal, demoOffer, loadRegistrations, nextRegistrationId, registrationCodes,
+  registrationListLabel, registrationRecord, registrationSummaryRoute, requiredProgramChoices, validChoices,
+  withdrawalListLabel, withdrawalPrograms } from './registrations.js';
+import { showRegistrationList, showSidebarPrograms, wireProgramChoices } from './registration-controls.js';
+import { addWithdrawalMenuItem, addWithdrawalToResult, showWithdrawal } from './withdrawal-controls.js';
+import { mountMobileNavigation } from './mobile-navigation.js';
 
 const routes = await fetchJSON(sitePath('/design/routes.json'));
 const byKey = new Map(routes.map(row => [row[0], row]));
@@ -12,23 +21,69 @@ const byPath = new Map(routes.map(row => [row[1], row[0]]));
 const byFrame = new Map(routes.flatMap(([key, , ...ids]) => ids.filter(Boolean).map(id => [id, key])));
 const app = document.querySelector('#app');
 const catalogStatus = document.querySelector('#catalog-status');
-const picker = document.querySelector('#file-picker');
 const restart = document.querySelector('#restart-demo');
 const sessionKey = 'pmb-uii-demo';
 const initialParams = new URLSearchParams(location.search);
 const preview = demoStates.get(initialParams.get('demo'));
+const demoSessionKey = id => `${sessionKey}:preview:${id}`;
+const menuOrigins = {
+  'menu-detail': 'detail', 'menu-form': 'form', 'menu-draft': 'draft', 'menu-pay': 'pay',
+  'menu-upload': 'upload', 'menu-sent': 'waiting', 'menu-revision': 'revision', 'menu-withdrawals': 'withdrawals'
+};
+const scopedRoutes = new Set(['form', 'pay', 'upload', 'review', 'waiting', 'revision', 'replace', 'review-revision',
+  'accepted', 'declined', 'letter', 'draft', 'bill', 'sent', 'withdrawal',
+  ...Object.keys(menuOrigins).filter(menu => !['menu-detail', 'menu-withdrawals'].includes(menu))]);
 const assets = new Map();
 const defaults = {
   name: 'Nadia Ayu Pramesti', email: 'nadia.ayu@example.com', phone: '0812 3456 7890',
   school: 'SMA Negeri 1 Yogyakarta', niu: '26008420', phase: 'draft', program: 'informatika',
+  paymentMethod: defaultPaymentMethod,
   photo: 'Foto_Nadia.jpg · 840 KB', replacement: 'SKL_Nadia_revisi.pdf · 2,1 MB'
 };
-const filterDefaults = { faculty: 'Semua fakultas', track: 'Semua jalur', wave: 'Gelombang 2', status: 'Sedang dibuka' };
-let saved;
-try { saved = JSON.parse(sessionStorage.getItem(sessionKey) || '{}'); } catch { saved = {}; }
-const state = preview
-  ? { ...defaults, program: saved?.program || defaults.program, ...preview.patch }
-  : { ...defaults, ...saved };
+const filterDefaults = { faculty: 'Semua fakultas', track: 'Semua jalur', wave: 'Semua gelombang', status: 'Semua status' };
+function readSession(key) {
+  try { return JSON.parse(sessionStorage.getItem(key)); }
+  catch { return null; }
+}
+
+const saved = readSession(sessionKey) ?? {};
+const previewSaved = preview ? readSession(demoSessionKey(preview.id)) : null;
+const profile = previewSaved ?? saved;
+const registrationPreview = preview && (scopedRoutes.has(preview.route) || ['registrations', 'withdrawals'].includes(preview.route));
+const state = { ...applicantFrom(defaults), ...applicantFrom(profile),
+  niu: profile.niu || defaults.niu, signedIn: Boolean(registrationPreview || profile.signedIn), pendingProgram: profile.pendingProgram };
+const records = loadRegistrations(preview ? previewSaved ?? {} : saved, defaults);
+if (registrationPreview && !previewSaved) {
+  if (preview.id === 'registrations') {
+    records['842'] = registrationRecord(defaults.program, defaults, { phase: 'bill', choices: demoProgramSlugs }, '842');
+    records['843'] = registrationRecord('teknik-industri', defaults, {
+      phase: 'waiting', paymentMethod: 'qris', choices: ['teknik-industri', 'teknik-elektro', 'informatika']
+    }, '843');
+  } else if (preview.id === 'withdrawals') {
+    records['842'] = registrationRecord(defaults.program, defaults, {
+      phase: 'accepted', choices: demoProgramSlugs, admittedProgram: 'teknik-elektro'
+    }, '842');
+    records['843'] = registrationRecord('teknik-industri', defaults, {
+      phase: 'accepted', choices: ['teknik-industri', 'teknik-elektro', 'informatika']
+    }, '843');
+    records['844'] = registrationRecord(defaults.program, defaults, {
+      phase: 'waiting', choices: demoProgramSlugs
+    }, '844');
+  } else {
+    const returnId = new URL(demoReturnPath(), location.origin).searchParams.get('pendaftaran');
+    const source = Object.hasOwn(saved.registrations ?? {}, returnId) ? saved.registrations[returnId] : null;
+    const choices = [...new Set([...(source?.choices ?? []).filter(slug => programs[slug]?.demoAdmission), ...demoProgramSlugs])]
+      .slice(0, requiredProgramChoices);
+    const id = source?.id ?? '842';
+    records[id] = registrationRecord(choices[0], defaults, {
+      ...preview.patch, choices: preview.patch.phase === 'draft' ? [choices[0]] : choices
+    }, id);
+  }
+}
+let registration = registrationRecord(Object.hasOwn(programs, saved.program) ? saved.program : defaults.program, defaults, preview?.patch);
+const recordsForDisplay = () => Object.values(records).reverse();
+const primaryProgram = () => registration.choices[0] || defaults.program;
+const loginProgram = () => Object.hasOwn(programs, state.pendingProgram) ? state.pendingProgram : primaryProgram();
 const filter = { ...filterDefaults };
 let filterDraft = { ...filter };
 const fields = { password: 'demoPMB123', confirm: 'demoPMB123' };
@@ -37,40 +92,86 @@ let query = '';
 let key = 'catalog';
 let screenKey = '';
 let visiblePath;
-let browsingProgram = state.program;
+let browsingProgram = primaryProgram();
 let displayedPrograms = [];
-const menuOrigins = {
-  'menu-detail': 'detail', 'menu-form': 'form', 'menu-draft': 'draft', 'menu-pay': 'pay',
-  'menu-upload': 'upload', 'menu-sent': 'waiting', 'menu-revision': 'revision'
+const filterCatalogs = {
+  filter: 'catalog', 'filter-s1': 's1', 'filter-s2': 's2', 'filter-s3': 's3',
+  'portal-filter': 'portal-catalog', 'portal-filter-s1': 'portal-s1',
+  'portal-filter-s2': 'portal-s2', 'portal-filter-s3': 'portal-s3'
 };
-const filterLevels = { 'filter-s1': 's1', 'filter-s2': 's2', 'filter-s3': 's3' };
-let pendingFile;
 let uploadError = '';
+let uploadDocument = 'photo';
+const uploadPreviews = new Map();
 let generation = 0;
 let timer;
 let copyTimer;
 let pendingSubmission;
 let actions = new Map();
+let menuPreview = false;
+let openMenuOnRender = false;
 
 const normalize = value => value.normalize('NFKD').toLowerCase().trim();
-const isCatalog = value => ['catalog', 's1', 's2', 's3'].includes(value);
-const isFilter = value => value.startsWith('filter');
+const portalLevels = { 'portal-catalog': 'catalog', 'portal-s1': 's1', 'portal-s2': 's2', 'portal-s3': 's3' };
+const isPortalCatalog = value => Object.hasOwn(portalLevels, value);
+const catalogLevel = value => portalLevels[value] ?? value;
+const isCatalog = value => ['catalog', 's1', 's2', 's3'].includes(catalogLevel(value));
+const isPortalProgram = value => isPortalCatalog(value) || value === 'portal-detail';
+const isBrowsingAccount = value => value.endsWith('-browse');
+const accountStep = value => value.replace(/-browse$/, '');
+const isFilter = value => Object.hasOwn(filterCatalogs, value);
+const isPortalFilter = value => isFilter(value) && isPortalCatalog(filterCatalogs[value]);
+const filterRoute = catalog => {
+  const level = catalogLevel(catalog);
+  return (isPortalCatalog(catalog) ? 'portal-filter' : 'filter') + (level === 'catalog' ? '' : '-' + level);
+};
 const isMenu = value => value.startsWith('menu-');
-const isPublic = value => isCatalog(value) || ['detail', 'login', 'create', 'niu', 'public-help'].includes(value) || isFilter(value) || ['menu-public', 'menu-detail'].includes(value);
-const stages = { draft: 'draft', bill: 'bill', paid: 'bill', waiting: 'waiting', revision: 'revision', accepted: 'accepted', declined: 'declined' };
-const documentsByPhase = { paid: 'upload', waiting: 'sent', revision: 'replace', accepted: 'sent', declined: 'sent' };
+const isAccount = value => ['login', 'create', 'niu'].includes(accountStep(value));
+const isSubmittedDocument = value => value.startsWith('sent-');
+const verificationSummaries = new Set(['waiting', 'revision', 'accepted', 'declined']);
+const reviewRoutes = ['replace', 'review-revision', 'letter'];
+const isSubmittedView = value => verificationSummaries.has(value) || value === 'sent' || isSubmittedDocument(value);
+const isVerificationSummary = value => isSubmittedView(value) || reviewRoutes.includes(value);
+const isInitialUpload = value => value === 'upload' || value === 'review';
+const isWithdrawal = value => value === 'withdrawals' || value === 'withdrawal';
+const usesSummaryNavigation = value => value === 'form' || isInitialUpload(value) || isVerificationSummary(value);
+const uploadSummaryLabel = 'Kembali ke detail pendaftaran';
+const verificationSummary = value => {
+  if (value === 'replace' || value === 'review-revision') return 'revision';
+  if (value === 'letter') return 'accepted';
+  return verificationSummaries.has(registration.phase) ? registration.phase : 'waiting';
+};
+const isPublic = value => (isCatalog(value) && !isPortalCatalog(value)) || isAccount(value) ||
+  ['detail', 'public-help', 'menu-public', 'menu-detail'].includes(value) || (isFilter(value) && !isPortalFilter(value));
+const isScopedRoute = value => scopedRoutes.has(value) || isSubmittedDocument(value);
+const lists = new Set(['registrations', 'invoices', 'withdrawals']);
+const isRegistrationMenuItem = (name, group) =>
+  (group === 'Desktop / Sidebar' && name.startsWith('Navigasi / Ringkasan /')) ||
+  (group === 'Pendaftaran / grup' && ['Ringkasan', 'Ringkasan pendaftaran'].includes(name));
 const save = () => {
-  if (preview) return;
-  try { sessionStorage.setItem(sessionKey, JSON.stringify(state)); }
+  try { sessionStorage.setItem(preview ? demoSessionKey(preview.id) : sessionKey,
+    JSON.stringify({ ...state, registrationVersion: 1, registrations: records })); }
   catch { /* Continue with the current in-memory registration. */ }
 };
-const ringkasan = () => stages[state.phase] || 'draft';
-const paymentConfirmed = () => Object.hasOwn(documentsByPhase, state.phase);
-const paymentNextLabel = () => state.phase === 'paid' ? 'Lanjut unggah berkas' : 'Lihat status pendaftaran';
-const formSaved = () => state.phase === 'bill' || paymentConfirmed();
+const ringkasan = () => registrationSummaryRoute(registration.phase) || 'draft';
+const paymentConfirmed = () => registration.phase === 'paid' || verificationSummaries.has(registration.phase);
+const paymentNextLabel = () => registration.phase === 'paid' ? 'Lanjut unggah berkas' : 'Lihat status pendaftaran';
+const formSaved = () => registration.phase === 'bill' || paymentConfirmed();
+const needsProgram = () => state.signedIn && !registration.id && !Object.keys(records).length && !formSaved();
+function availableRoute(route) {
+  if (route === 'withdrawal' && (!registration.id || (!registration.withdrawal && !canRequestWithdrawal(registration)))) return 'withdrawals';
+  if (!registration.id) return needsProgram() && ['form', 'pay', 'bill'].includes(route) ? 'portal-catalog' : route;
+  if (verificationSummaries.has(route) || route === 'draft' || route === 'bill') return ringkasan();
+  if (route === 'pay' && registration.phase === 'draft') return 'form';
+  if (isInitialUpload(route) && registration.phase !== 'paid') return ringkasan();
+  if ((route === 'replace' || route === 'review-revision') && registration.phase !== 'revision') return ringkasan();
+  if (isSubmittedView(route) && !verificationSummaries.has(registration.phase)) return ringkasan();
+  if (route === 'letter' && registration.phase !== 'accepted') return ringkasan();
+  return route;
+}
 const viewingSavedForm = () => key === 'form' && formSaved();
 const createBillLabel = 'Buat formulir dan tagihan';
 const returnToSummaryLabel = 'Kembali ke ringkasan';
+const backToProgram = 'Action / Kembali ke detail program';
 const dims = matchMedia('(max-width: 1023px)');
 const shortPortal = matchMedia('(max-height: 420px)');
 history.scrollRestoration = 'manual';
@@ -87,12 +188,37 @@ function demoReturnPath() {
 }
 
 function routePath(route) {
-  return sitePath(route === 'detail' ? '/program-studi/' + browsingProgram : byKey.get(route)[1]);
+  if (route === 'detail' || route === 'portal-detail') {
+    const prefix = route === 'portal-detail' ? '/portal' : '';
+    return sitePath(prefix + '/program-studi/' + browsingProgram);
+  }
+  return sitePath(byKey.get(route)[1]);
+}
+
+function routeHref(route, record = registration) {
+  const params = new URLSearchParams();
+  if (preview) {
+    params.set('demo', preview.id);
+    params.set('kembali', demoReturnPath());
+  }
+  if (record.id && isScopedRoute(route)) params.set('pendaftaran', record.id);
+  return routePath(route) + (params.size ? '?' + params : '');
+}
+
+function portalLink(route, actionId, entries, record) {
+  const link = document.createElement('a');
+  link.href = routeHref(route, record);
+  link.dataset.slot = 'link';
+  link.dataset.action = actionId;
+  entries.set(actionId, { action: record ? ['REGISTRATION', route, record.id] : ['ROUTE', route] });
+  return link;
 }
 
 mountDemoControls({
   active: preview,
   onSelect(spec) {
+    try { sessionStorage.removeItem(demoSessionKey(spec.id)); }
+    catch { /* Start the scenario with its in-memory defaults. */ }
     const params = new URLSearchParams({
       demo: spec.id,
       kembali: preview ? demoReturnPath() : location.pathname + location.search
@@ -106,7 +232,10 @@ mountDemoControls({
 
 restart.prepend(icon('restart'));
 restart.addEventListener('click', () => {
-  try { sessionStorage.removeItem(sessionKey); }
+  try {
+    sessionStorage.removeItem(sessionKey);
+    for (const id of demoStates.keys()) sessionStorage.removeItem(demoSessionKey(id));
+  }
   catch { /* Reloading also resets the in-memory registration. */ }
   location.replace(sitePath('/'));
 });
@@ -119,22 +248,58 @@ function statusFromURL() {
 
 function resolvePath() {
   const path = appPathname().replace(/\/$/, '') || '/';
-  const slug = path.match(/^\/program-studi\/([a-z-]+)$/)?.[1];
-  if (slug && Object.hasOwn(programs, slug)) {
-    browsingProgram = slug;
-    return 'detail';
+  const requested = byPath.get(path) || 'catalog';
+  menuPreview = isMenu(requested);
+  openMenuOnRender = menuPreview;
+  const recordId = new URLSearchParams(location.search).get('pendaftaran');
+  const previousRecord = registration;
+  if (recordId && Object.hasOwn(records, recordId)) registration = records[recordId];
+  else if (registration.id) registration = registrationRecord(primaryProgram(), defaults, preview?.patch);
+  if (previousRecord !== registration) uploadDocument = 'photo';
+
+  const detail = path.match(/^(\/portal)?\/program-studi\/([a-z-]+)$/);
+  if (detail && Object.hasOwn(programs, detail[2])) {
+    browsingProgram = detail[2];
+    return detail[1] ? 'portal-detail' : 'detail';
   }
   if (path === '/portal') {
-    const demo = statusFromURL();
-    if (demo) { state.phase = demo; save(); }
+    const phase = statusFromURL();
+    if (!phase) return 'registrations';
+    if (!registration.id) registration.phase = phase;
     return ringkasan();
   }
-  return byPath.get(path) || 'catalog';
+  const route = menuPreview ? menuOrigins[requested] ?? 'catalog' : requested;
+  if (route === 'withdrawal' && !registration.id) {
+    history.replaceState(history.state, '', routeHref('withdrawals'));
+    return 'withdrawals';
+  }
+  if (!recordId && isScopedRoute(route) && Object.keys(records).length === 1) {
+    [registration] = Object.values(records);
+    uploadDocument = 'photo';
+    const available = availableRoute(route);
+    if (!menuPreview) history.replaceState(history.state, '', routeHref(available));
+    return available;
+  }
+  if (!registration.id && isScopedRoute(route) && (recordId || Object.keys(records).length)) {
+    const list = route === 'pay' ? 'invoices' : 'registrations';
+    history.replaceState(history.state, '', routeHref(list));
+    return list;
+  }
+  if (!registration.id && verificationSummaries.has(route)) registration.phase = route;
+  else if (!registration.id && !preview && isVerificationSummary(route)) registration.phase = verificationSummary(route);
+  const available = availableRoute(route);
+  if (!menuPreview && available !== route) history.replaceState(history.state, '', routeHref(available));
+  return available;
 }
 
 function thumbnailId(routeKey) {
-  const [, , desktop, mobile] = byKey.get(routeKey) || byKey.get('catalog');
-  const compact = dims.matches || (!isPublic(routeKey) && shortPortal.matches);
+  if (isSubmittedDocument(routeKey)) routeKey = 'sent';
+  const compact = menuPreview || dims.matches || (!isPublic(routeKey) && shortPortal.matches);
+  const source = routeKey === 'portal-detail' ? 'detail'
+    : routeKey === 'menu-withdrawals' ? 'menu-draft'
+      : lists.has(routeKey) || routeKey === 'withdrawal' ? 'draft'
+        : isPortalFilter(routeKey) ? routeKey.slice('portal-'.length) : accountStep(catalogLevel(routeKey));
+  const [, , desktop, mobile] = byKey.get(source) || byKey.get('catalog');
   return (compact ? mobile : desktop) || mobile || desktop;
 }
 
@@ -150,22 +315,42 @@ function getFrame(id) {
   return assets.get(id);
 }
 
+async function getPublicHelpFrame() {
+  const [help, detail] = await Promise.all([getFrame(thumbnailId('public-help')), getFrame(thumbnailId('detail'))]);
+  const [header, , footer] = detail[5];
+  const content = help[5].find(node => node[1] === 'Main content');
+  const frame = [...help];
+  frame[5] = [header, content, footer];
+  return frame;
+}
+
 function matchingPrograms(choices = filter, level = key) {
-  if (['s2', 's3', 'filter-s2', 'filter-s3'].includes(level)) return [];
-  const filtersExclude = !['Semua fakultas', 'Fakultas Teknologi Industri'].includes(choices.faculty) ||
-    !['Semua jalur', 'PBT'].includes(choices.track) || !['Semua gelombang', 'Gelombang 2'].includes(choices.wave) ||
-    !['Semua status', 'Sedang dibuka'].includes(choices.status);
-  if (filtersExclude) return [];
-  return Object.keys(programs).filter(slug => normalize(programs[slug].name).includes(normalize(query)));
+  const degree = catalogLevel(filterCatalogs[level] ?? level);
+  const term = normalize(query);
+  return Object.entries(programs).filter(([, program]) =>
+    (degree === 'catalog' || degree === 'filter' || degree === program.level.toLowerCase()) &&
+    (choices.faculty === filterDefaults.faculty || choices.faculty === program.faculty) &&
+    (choices.status === filterDefaults.status || choices.status === (program.demoAdmission ? 'Demo dibuka' : 'Informasi resmi')) &&
+    (choices.track === filterDefaults.track || (program.demoAdmission && choices.track === demoOffer.track)) &&
+    (choices.wave === filterDefaults.wave || (program.demoAdmission && choices.wave === demoOffer.wave)) &&
+    normalize(`${program.name} ${program.faculty} ${program.level}`).includes(term)
+  ).map(([slug]) => slug);
 }
 
 function resultKey() {
-  if (isCatalog(key) && key !== 's2' && key !== 's3' && !matchingPrograms().length) return 's3';
-  return key;
+  if (!isCatalog(key)) return key;
+  const frame = matchingPrograms().length ? 'catalog' : 's3';
+  return isPortalCatalog(key) ? 'portal-' + frame : frame;
 }
 
-function portalShell(stage) {
+function portalShell(stage, entries) {
   stage.classList.add('portal-stage');
+  const avatar = stage.querySelector('header [data-layer="Avatar"]');
+  if (avatar) {
+    avatar.replaceChildren(icon('user'));
+    avatar.setAttribute('role', 'img');
+    avatar.setAttribute('aria-label', 'Akun pendaftar');
+  }
   const scroll = document.createElement('section');
   scroll.className = 'portal-scroll';
   scroll.setAttribute('aria-label', 'Konten portal pendaftar');
@@ -173,33 +358,94 @@ function portalShell(stage) {
   const workspace = [...stage.children].find(el => el.dataset.layer === 'Workspace');
   if (workspace) {
     workspace.classList.add('portal-workspace');
+    const header = stage.querySelector(':scope > header');
+    const branding = header?.querySelector(':scope > [data-layer="Identitas UII"]');
     const sidebar = [...workspace.children].find(el => el.dataset.layer === 'Desktop / Sidebar');
     if (sidebar) {
+      sidebar.dataset.slot = 'sidebar';
       sidebar.setAttribute('role', 'navigation');
       sidebar.setAttribute('aria-label', 'Menu portal pendaftar');
       sidebar.classList.add('portal-sidebar');
-      const active = key === 'form' ? '[data-layer="Formulir pendaftaran"]' : '[data-layer*=" / Aktif / "]';
-      sidebar.querySelector(active)?.setAttribute('aria-current', 'page');
+      const links = sidebar.querySelectorAll(':scope > [data-layer^="Navigasi /"]');
+      for (const link of links) link.dataset.slot = 'sidebar-menu-button';
+      if (isPortalProgram(key) || key === 'invoices' || isWithdrawal(key)) {
+        sidebar.querySelector('[data-layer*=" / Aktif / "]')?.classList.add('inactive-summary-link');
+      }
+      const summary = usesSummaryNavigation(key);
+      const active = isPortalProgram(key) ? '[data-layer^="Navigasi / Program studi /"]'
+        : key === 'invoices' ? '[data-layer^="Navigasi / Pembayaran /"]'
+        : summary ? '[data-layer^="Navigasi / Ringkasan /"]' : '[data-layer*=" / Aktif / "]';
+      if (!isWithdrawal(key)) {
+        sidebar.querySelector(active)?.setAttribute('aria-current', summary && !verificationSummaries.has(key) ? 'location' : 'page');
+      }
+      addWithdrawalMenuItem(sidebar, sidebar.querySelector(':scope > [data-layer="Informasi / label"]'),
+        key === 'withdrawals' ? 'page' : key === 'withdrawal' ? 'location' : null, entries);
+      const program = document.createElement('div');
+      program.className = 'portal-program';
+      const label = document.createElement('span');
+      label.dataset.slot = 'overline';
+      label.textContent = registration.id && isScopedRoute(key) ? registrationCodes(registration).registration : 'Program pilihan';
+      const choices = document.createElement('div');
+      choices.className = 'portal-program-choices';
+      if (!isScopedRoute(key) && Object.keys(records).length) {
+        label.textContent = 'Pendaftaran';
+        const name = document.createElement('strong');
+        name.textContent = Object.keys(records).length + ' formulir';
+        choices.append(name);
+      } else {
+        showSidebarPrograms(choices, lists.has(key) || needsProgram() ? [] : registration.choices);
+      }
+      program.append(label, choices);
+      sidebar.prepend(program);
+      if (branding) {
+        branding.classList.add('portal-brand');
+        branding.setAttribute('role', 'img');
+        branding.setAttribute('aria-label', 'Universitas Islam Indonesia');
+        sidebar.prepend(branding);
+      }
     }
-    const footer = [...stage.children].find(el => el.tagName === 'FOOTER');
-    const copyright = footer?.querySelector('[data-layer="Hak cipta sidebar"]');
-    if (copyright && sidebar) {
-      copyright.classList.add('sidebar-copyright');
-      sidebar.append(copyright);
-    }
-    footer?.querySelector('[data-layer="Sidebar / Full height footer"]')?.remove();
-    if (footer) footer.classList.add('portal-footer');
+    stage.querySelector(':scope > footer')?.remove();
     for (const child of [...workspace.children]) {
       if (child !== sidebar) scroll.append(child);
     }
-    if (footer) scroll.append(footer);
-    workspace.append(scroll);
+    const inset = document.createElement('div');
+    inset.className = 'portal-inset';
+    inset.dataset.slot = 'sidebar-inset';
+    if (header) {
+      header.classList.add('portal-toolbar');
+      inset.append(header);
+    }
+    inset.append(scroll);
+    workspace.append(inset);
   } else {
     for (const child of [...stage.children]) {
       if (child.tagName !== 'HEADER') scroll.append(child);
     }
     stage.append(scroll);
   }
+}
+
+function showPortalBreadcrumb(stage, { parentRoute, parentLabel, name }, entries) {
+  const header = stage.querySelector('.portal-toolbar, :scope > header');
+  if (!header) return;
+  const trail = document.createElement('nav');
+  trail.className = 'verification-breadcrumb';
+  trail.setAttribute('aria-label', 'Jejak navigasi');
+  trail.innerHTML = `
+    <ol>
+      <li class="verification-breadcrumb-root">Ruang pendaftar</li>
+      <li class="verification-breadcrumb-parent"></li>
+      <li aria-current="page"></li>
+    </ol>
+  `;
+  const parent = portalLink(parentRoute, 'verification-breadcrumb', entries);
+  parent.textContent = parentLabel;
+  trail.querySelector('.verification-breadcrumb-parent').append(parent);
+  trail.querySelector('[aria-current="page"]').textContent = name;
+  const original = header.querySelector('[data-layer="Breadcrumb header"]');
+  if (original) original.replaceWith(trail);
+  else header.append(trail);
+  stage.querySelector('.portal-scroll > :is([data-layer="Main content"], [data-layer="Main"]) > [data-layer="Breadcrumb"]')?.remove();
 }
 
 function pagePosition(trigger) {
@@ -215,13 +461,15 @@ function pagePosition(trigger) {
 }
 
 function navigate(next, { replace = false, keepScroll = false, motion = false, trigger, notice } = {}) {
+  next = availableRoute(next);
   if (!byKey.has(next)) return;
   const previous = key;
-  const path = routePath(next);
+  const path = routeHref(next);
+  const currentPath = location.pathname + location.search;
   const temporary = isMenu(next) || isFilter(next);
-  const wasTemporary = isMenu(previous) || isFilter(previous);
+  const wasTemporary = menuPreview || isMenu(previous) || isFilter(previous);
   const replaceEntry = replace || (isFilter(previous) && isFilter(next)) || (wasTemporary && !temporary);
-  if (location.pathname !== path && !replaceEntry) {
+  if (currentPath !== path && !replaceEntry) {
     history.replaceState({ ...history.state, pmbPosition: pagePosition(trigger) }, '');
   }
   if (!isFilter(key) && isFilter(next)) {
@@ -233,17 +481,21 @@ function navigate(next, { replace = false, keepScroll = false, motion = false, t
     uploadError = '';
   }
   key = next;
-  if (location.pathname !== path) {
-    const query = preview ? '?' + new URLSearchParams({ demo: preview.id, kembali: demoReturnPath() }) : '';
+  menuPreview = false;
+  openMenuOnRender = false;
+  if (currentPath !== path) {
     const hasPrevious = !replaceEntry || !!history.state?.pmbPrevious;
-    history[replaceEntry ? 'replaceState' : 'pushState']({ pmbPrevious: hasPrevious }, '', path + query);
+    history[replaceEntry ? 'replaceState' : 'pushState']({
+      pmbPrevious: hasPrevious,
+      pmbPreviousRoute: replaceEntry ? history.state?.pmbPreviousRoute : previous
+    }, '', path);
   }
   return render({ motion, keepScroll, focusHeading: !keepScroll, notice });
 }
 
 function closeTemporaryPage(motion) {
   if (history.state?.pmbPrevious) return history.back();
-  return navigate(menuOrigins[key] || filterLevels[key] || 'catalog', { replace: true, motion });
+  return navigate(menuOrigins[key] || filterCatalogs[key] || 'catalog', { replace: true, motion });
 }
 
 function updateSearch(value, immediate = false) {
@@ -259,10 +511,10 @@ const fieldNames = {
   'Asal sekolah / perguruan tinggi': 'school', 'Kata sandi': 'password', 'Konfirmasi kata sandi': 'confirm'
 };
 const selectOptions = {
-  faculty: ['Semua fakultas', 'Fakultas Teknologi Industri', 'Fakultas Hukum', 'Fakultas Bisnis dan Ekonomika'],
+  faculty: [filterDefaults.faculty, ...faculties],
   track: ['Semua jalur', 'PBT', 'CBT', 'PSB'],
   wave: ['Semua gelombang', 'Gelombang 1', 'Gelombang 2', 'Gelombang 3'],
-  status: ['Semua status', 'Sedang dibuka', 'Ditutup']
+  status: [filterDefaults.status, 'Demo dibuka', 'Informasi resmi']
 };
 const filterLabels = { 'Fakultas': 'faculty', 'Jalur masuk': 'track', 'Gelombang': 'wave', 'Gelombang pendaftaran': 'wave', 'Status pendaftaran': 'status' };
 
@@ -285,7 +537,7 @@ function selectFor(node) {
 function fieldFor(node, parents) {
   const [input, container] = parents;
   if (input?.[1] !== 'Input control' || ['TEXT'].includes(container?.[2])) return null;
-  if (!['login', 'create', 'form'].includes(key) && !isCatalog(key)) return null;
+  if (!['login', 'create', 'form'].includes(accountStep(key)) && !isCatalog(key)) return null;
   const label = container?.[5]?.find(c => c[2] === 'TEXT')?.[4].t;
   const name = fieldNames[label];
   if (!name) return null;
@@ -296,11 +548,12 @@ function input(field) {
   const { name, label } = field;
   const el = document.createElement('input');
   el.className = 'edit';
+  el.dataset.slot = 'input';
   el.setAttribute('aria-label', label);
   el.dataset.field = name;
   el.autocomplete = {
     name: 'name', email: 'email', phone: 'tel',
-    password: key === 'login' ? 'current-password' : 'new-password', confirm: 'new-password'
+    password: accountStep(key) === 'login' ? 'current-password' : 'new-password', confirm: 'new-password'
   }[name] || 'off';
   el.spellcheck = false;
   if (name === 'search') {
@@ -325,7 +578,8 @@ function input(field) {
   } else {
     el.type = name === 'password' || name === 'confirm' ? 'password'
       : name === 'email' ? 'email' : name === 'phone' ? 'tel' : 'text';
-    el.value = state[name] ?? fields[name] ?? '';
+    const applicant = key === 'form' ? registration.applicant : state;
+    el.value = (key === 'form' ? applicant[name] ?? state[name] : state[name]) ?? fields[name] ?? '';
     if (viewingSavedForm()) {
       el.readOnly = true;
       return el;
@@ -335,7 +589,7 @@ function input(field) {
     el.required = true;
     el.addEventListener('input', () => {
       if (name in fields) fields[name] = el.value;
-      else { state[name] = el.value; save(); }
+      else { applicant[name] = el.value; save(); }
       if (touched.has(name)) showFieldError(el);
       if (name === 'password' && touched.has('confirm')) {
         const confirmation = app.querySelector('[data-field="confirm"]');
@@ -351,7 +605,7 @@ function input(field) {
     });
     el.addEventListener('keydown', event => {
       if (event.key !== 'Enter' || event.isComposing || event.repeat) return;
-      const pattern = { login: /Masuk dan isi/, create: /Buat NIU/, form: /Buat formulir dan tagihan/ }[key];
+      const pattern = { login: /^Masuk(?: dan isi formulir)?$/, create: /Buat NIU/, form: /Buat formulir dan tagihan/ }[accountStep(key)];
       const action = pattern && [...actions].find(([, entry]) => pattern.test(entry.label));
       if (action) runAction(app.querySelector(`[data-action="${CSS.escape(action[0])}"]`));
     });
@@ -380,7 +634,7 @@ function fieldError(el) {
   if (name === 'email' && el.validity.typeMismatch) return 'Masukkan alamat email yang valid, misalnya nama@email.com.';
   if (name === 'phone' && !/^\+?\d{8,15}$/.test(value.replace(/[\s()-]/g, ''))) return 'Masukkan nomor telepon dengan 8–15 digit.';
   if (name === 'niu' && !/^\d{8}$/.test(value)) return 'Masukkan 8 digit Nomor Induk Utama.';
-  if (name === 'password' && key === 'create' && value.length < 8) return 'Kata sandi minimal 8 karakter.';
+  if (name === 'password' && accountStep(key) === 'create' && value.length < 8) return 'Kata sandi minimal 8 karakter.';
   if (name === 'confirm' && el.value !== fields.password) return 'Konfirmasi kata sandi harus sama.';
   return '';
 }
@@ -392,6 +646,7 @@ function showFieldError(el) {
     note.hidden = !message;
     if (note.textContent !== message) note.textContent = message;
   }
+  el.closest('[data-slot="field"]')?.toggleAttribute('data-invalid', !!message);
   if (message) el.setAttribute('aria-invalid', 'true');
   else el.removeAttribute('aria-invalid');
   return message;
@@ -404,10 +659,12 @@ function wireFields(stage) {
     const field = control.parentElement;
     control.classList.add('web-control');
     field.classList.add('web-field');
+    field.dataset.slot = 'field';
     el.id = 'pmb-input-' + name;
     const label = field.firstElementChild;
     if (label !== control) {
       label.id = 'pmb-label-' + name;
+      label.dataset.slot = 'field-label';
       el.setAttribute('aria-labelledby', label.id);
       label.addEventListener('click', () => el.focus());
     }
@@ -444,18 +701,7 @@ function wireFields(stage) {
     if (touched.has(name)) showFieldError(el);
     if (['password', 'confirm'].includes(name)) {
       const accessibleName = name === 'confirm' ? 'konfirmasi kata sandi' : 'kata sandi';
-      const toggle = iconButton('eye', 'Tampilkan ' + accessibleName);
-      toggle.classList.add('password-toggle');
-      toggle.append(icon('eyeOff'));
-      toggle.setAttribute('aria-controls', el.id);
-      toggle.addEventListener('click', event => {
-        const visible = el.type === 'password';
-        toggle.toggleAttribute('data-keyboard', event.detail === 0);
-        el.type = visible ? 'text' : 'password';
-        toggle.classList.toggle('revealed', visible);
-        toggle.setAttribute('aria-label', (visible ? 'Sembunyikan ' : 'Tampilkan ') + accessibleName);
-      });
-      control.append(toggle);
+      control.append(passwordToggle(el, accessibleName));
     }
   }
 }
@@ -472,6 +718,17 @@ function syncFilterCount(stage, speak = false) {
   if (speak) catalogStatus.textContent = count ? count + ' program sesuai pilihan filter.' : 'Belum ada program dengan pilihan filter ini.';
 }
 
+function groupFilterHeading(stage) {
+  const heading = stage.querySelector('[data-layer="Filter heading"]');
+  const title = heading?.querySelector('h1');
+  const description = heading?.nextElementSibling;
+  if (!title || !description?.classList.contains('text')) return;
+  const copy = document.createElement('div');
+  copy.className = 'card-heading-copy';
+  title.before(copy);
+  copy.append(title, description);
+}
+
 const savedFormCopy = {
   'Lengkapi formulir pendaftaran': 'Formulir pendaftaran',
   '1. Data calon mahasiswa': 'Data calon mahasiswa',
@@ -482,35 +739,89 @@ const savedFormCopy = {
 function textValue(node, parents) {
   const data = node[4];
   let value = data.t;
+  if ((key === 'public-help' || key === 'help') && value.startsWith('Buka notifikasi revisi di ringkasan.')) {
+    return value.replace('di ringkasan.', `di ${registrationListLabel}.`);
+  }
+  if (isRegistrationMenuItem(parents[0]?.[1], parents[1]?.[1]) && /^Ringkasan( pendaftaran)?$/.test(value)) return registrationListLabel;
+  if (key === 'waiting' && registration.revised && value === 'Menunggu verifikasi') return 'Menunggu verifikasi ulang';
+  if (lists.has(key) && parents[0]?.[1] === 'Breadcrumb header' && value === 'Ringkasan pendaftaran') {
+    return key === 'withdrawals' ? withdrawalListLabel : key === 'invoices' ? 'Pembayaran' : registrationListLabel;
+  }
+  if (key === 'form' && value === '2. Metode pembayaran') return '3. Metode pembayaran';
+  if (key === 'menu-upload' && value === 'Kembali ke pendaftaran') return uploadSummaryLabel;
+  if ((verificationSummaries.has(key) || key === 'draft' || key === 'bill') &&
+      parents[0]?.[1] === 'Breadcrumb header' && node[1] === 'Ringkasan pendaftaran') return registrationListLabel;
   if (parents[0]?.[1] === 'Search result heading' && /^\d.*(?:program studi|contoh)$/.test(value)) {
     return displayedPrograms.length + ' program studi';
   }
   if (isCatalog(key) && value === 'Coba kata kunci lain atau hapus sebagian filter.' && query.trim()) {
     return `Tidak ada hasil untuk “${query.trim().slice(0, 64)}”. Coba kata kunci lain atau reset pencarian.`;
   }
-  if (key === 'detail') {
-    const program = programs[browsingProgram];
-    if (value === programs.informatika.overview) return program.overview;
-    value = value.replaceAll('Informatika', program.name);
-  } else if (!isPublic(key) || ['login', 'create', 'niu'].includes(key)) {
-    value = value.replaceAll('Informatika', programs[state.program].name);
+  if (isBrowsingAccount(key)) {
+    if (value === 'Masuk dan isi formulir') return 'Masuk';
+    if (value === 'Masuk untuk mengisi formulir program pilihanmu.') {
+      return 'Masuk untuk memilih program studi dan membeli formulir di ruang pendaftar.';
+    }
   }
-  if (key === 'upload' && state.photoReady) {
+  if (isPortalProgram(key) && parents[0]?.[1] === 'Breadcrumb header' && value === 'Ringkasan pendaftaran') {
+    return 'Program studi';
+  }
+  if (isPortalCatalog(key) && parents[0]?.[1] === 'Hero' && value.replace(/\s+/g, ' ') === 'Penerimaan Mahasiswa Baru') {
+    return 'Program studi';
+  }
+  if (isCatalog(key) && value === 'Gelombang 2 dibuka') return 'Simulasi Gelombang 2';
+  if (key === 'detail' || key === 'portal-detail') {
+    if (key === 'portal-detail' && /Masuk dengan NIU atau buat akun/.test(value)) {
+      return 'Lengkapi formulir untuk membuat tagihan.';
+    }
+    const program = programs[browsingProgram];
+    const detailCopy = {
+      [programs.informatika.overview]: program.overview,
+      'Fakultas Teknologi Industri': program.faculty,
+      'Sarjana · S1': `${levelNames[program.level]} · ${program.level}`,
+      'Sarjana (S1)': `${levelNames[program.level]} (${program.level})`,
+      'Akreditasi Unggul': `Akreditasi ${program.accreditation}`,
+      'Reguler': browsingProgram === 'informatika-pjj' ? 'Pembelajaran jarak jauh' : 'Reguler',
+      'Pendaftaran dibuka': 'Pendaftaran demo dibuka',
+      'Periode pendaftaran': 'Periode simulasi'
+    };
+    if (Object.hasOwn(detailCopy, value)) return detailCopy[value];
+    value = value.replaceAll('Informatika', program.name);
+  } else if ((key === 'accepted' && value.startsWith('Kamu dinyatakan diterima')) || key === 'letter') {
+    value = value.replaceAll('Informatika', admittedProgram(registration)?.name ?? programs[primaryProgram()].name);
+  } else if ((!isPublic(key) && !isCatalog(key)) || isAccount(key)) {
+    value = value.replaceAll('Informatika', programs[isAccount(key) ? loginProgram() : primaryProgram()].name);
+  }
+  if (key === 'upload' && registration.photoReady) {
     if (value === '3 dari 4 siap') return '4 dari 4 siap';
     if (value === 'Belum diunggah') return 'Siap dikirim';
-    if (value === 'JPG / PNG · Maks. 5 MB' && parents[0]?.[1] === 'Document identity') return state.photo;
+    if (value === 'JPG / PNG · Maks. 5 MB' && parents[0]?.[1] === 'Document identity') return registration.photo;
   }
   if (parents[0]?.[1] === 'Input control') {
     const choice = selectFor(parents[1] || []);
     if (choice) return choice.value;
   }
-  if (value.includes(defaults.name)) value = value.replaceAll(defaults.name, state.name || defaults.name);
-  if (value.includes(defaults.email)) value = value.replaceAll(defaults.email, state.email || defaults.email);
-  if (value.includes(defaults.school)) value = value.replaceAll(defaults.school, state.school || defaults.school);
+  const applicant = registration.id || key === 'form' ? registration.applicant : state;
+  if (value.includes(defaults.name)) value = value.replaceAll(defaults.name, applicant.name || defaults.name);
+  const codes = registrationCodes(registration);
+  value = value.replaceAll('PMB-2026-00842', codes.registration)
+    .replaceAll('INV-2026-00842', codes.invoice)
+    .replaceAll('900 2026 00842', codes.account);
+  if (registration.choices.filter(Boolean).length > 1 &&
+      ['Jenjang & program studi', 'Program pilihan'].includes(parents[0]?.[1]) && value.startsWith('S1 · ')) {
+    value = registration.choices.filter(Boolean).map(slug => programs[slug].name).join(' · ');
+  }
+  if (value.includes(defaults.email)) value = value.replaceAll(defaults.email, applicant.email || defaults.email);
+  if (value.includes(defaults.school)) value = value.replaceAll(defaults.school, applicant.school || defaults.school);
   if (value.includes(defaults.niu)) value = value.replaceAll(defaults.niu, state.niu || defaults.niu);
-  if (value.includes(defaults.photo)) return value.replaceAll(defaults.photo, state.photo);
-  if (value.includes(defaults.replacement)) return value.replaceAll(defaults.replacement, state.replacement);
-  if (['waiting', 'sent'].includes(key) && state.revised && value.startsWith('SKL_Nadia.pdf')) return state.replacement;
+  if (value.includes(defaults.photo)) return value.replaceAll(defaults.photo, registration.photo);
+  if (value.includes(defaults.replacement)) return value.replaceAll(defaults.replacement, registration.replacement);
+  if (isSubmittedView(key) && registration.revised && value.startsWith('SKL_Nadia.pdf')) return registration.replacement;
+  if (parents[0]?.[1] === 'Document identity' && node[1].startsWith('dokumen.pdf')) {
+    const name = firstText(parents[0]);
+    const kind = name === 'Berkas sebelumnya' ? 'graduation' : documentKind(name);
+    return registration.documentFiles?.[kind] ?? value;
+  }
   if (viewingSavedForm()) {
     if (value === 'Pembayaran tersedia setelah tagihan dibuat. Unggah berkas tersedia setelah pembayaran dikonfirmasi.') {
       return paymentConfirmed() ? 'Pembayaran lunas.' : 'Tagihan formulir sudah dibuat.';
@@ -525,13 +836,13 @@ function textValue(node, parents) {
     }
     if (value === 'Hubungi PMB jika pembayaran belum tercatat.') return 'Hubungi PMB jika ada pertanyaan tentang pembayaranmu.';
   }
-  if (key === 'bill' && state.phase === 'paid') {
+  if (key === 'bill' && registration.phase === 'paid') {
     const paid = {
       'Formulir sudah dibuat. Selesaikan pembayaran sebelum mengunggah berkas.': 'Pembayaran sudah dikonfirmasi. Lanjutkan dengan mengunggah berkas.',
       'Menunggu pembayaran': 'Pembayaran lunas',
       'Belum dibayar': 'Sudah dibayar',
       'Tagihan formulir sudah tersedia. Dokumen bisa diunggah setelah pembayaran dikonfirmasi.': 'Formulir sudah lunas. Lengkapi berkas sebelum mengirim pendaftaran.',
-      'Lihat tagihan': 'Unggah',
+      'Lihat tagihan': paymentNextLabel(),
       'Tagihan formulir dibuat': 'Pembayaran formulir berhasil'
     };
     return paid[value] || value;
@@ -541,42 +852,65 @@ function textValue(node, parents) {
 
 function actionFor(node, parents) {
   const [, name, , , data] = node;
+  if (key === 'public-help' && ['Panduan', 'Pusat bantuan'].includes(name)) return null;
+  if (name === 'Action / Daftar sekarang') return ['ROUTE', state.signedIn ? 'portal-catalog' : 'login-browse'];
+  if (name === 'Daftar sekarang') return null;
+  if (key === 'login' && name === backToProgram) return ['PROGRAM', loginProgram()];
+  if (isCatalog(key) && name === 'Action / Filter') return ['ROUTE', filterRoute(key)];
+  if (isPortalCatalog(key) && name === 'Action / Reset pencarian') return ['ROUTE', 'portal-catalog'];
+  if (key === 'portal-detail' && name === 'Action / Pilih & beli formulir') return ['PURCHASE', browsingProgram];
   if (data.program) return ['PROGRAM', data.program];
-  if (parents[0]?.[1] === 'Active filters' && isCatalog(key)) {
+  if ((isCatalog(key) || isFilter(key)) && name.startsWith('Badge /') && ['Active filters', 'Pilihan jenjang'].includes(parents[0]?.[1])) {
     const level = { Semua: 'catalog', S1: 's1', S2: 's2', S3: 's3' }[firstText(node)];
-    if (level) return ['NODE', byKey.get(level)[2], 'NAVIGATE'];
-  }
-  if (/^Icon \/ copy/.test(name)) return ['COPY', '900202600842'];
-  const group = parents[0]?.[1];
-  if (group === 'Desktop / Sidebar' || group === 'Pendaftaran / grup') {
-    if (name === 'Dokumen persyaratan' || name.startsWith('Navigasi / Dokumen / Default /')) {
-      return paymentConfirmed() ? ['NODE', byKey.get(documentsByPhase[state.phase])[2], 'NAVIGATE'] : null;
+    if (level) {
+      const target = isPortalCatalog(key) || isPortalFilter(key) ? 'portal-' + level : level;
+      return ['ROUTE', isFilter(key) ? filterRoute(target) : target];
     }
+  }
+  if (/^Icon \/ copy/.test(name)) return ['COPY', registrationCodes(registration).account.replaceAll(' ', '')];
+  const group = parents[0]?.[1];
+  if (!isPublic(key) && ((group === 'Desktop / Sidebar' && name.startsWith('Navigasi / Program studi /')) ||
+      (group === 'Informasi / grup' && name === 'Program studi'))) {
+    return ['ROUTE', 'portal-catalog'];
+  }
+  if (isRegistrationMenuItem(name, group)) return ['ROUTE', 'registrations'];
+  if (group === 'Desktop / Sidebar' || group === 'Pendaftaran / grup') {
+    if (name === 'Pembayaran' || name.startsWith('Navigasi / Pembayaran /')) {
+      return ['ROUTE', 'invoices'];
+    }
+    if (key === 'menu-upload' && name === 'Kembali ke pendaftaran') return ['ROUTE', 'bill'];
     if ((key === 'form' || key === 'menu-form') && formSaved() &&
       (name === 'Pembayaran' || name.startsWith('Navigasi / Pembayaran /'))) {
       return ['NODE', byKey.get('pay')[2], 'NAVIGATE'];
     }
   }
   if (!data.a?.length) return null;
-  if (key === 'bill' && state.phase === 'paid' && name === 'Action / Lihat tagihan') {
+  if (key === 'revision' && (name === 'Registration status' || name === 'Next action' && group === 'Registration status')) return null;
+  if (key === 'bill' && registration.phase === 'paid' && name === 'Action / Lihat tagihan') {
     return ['NODE', '14001:1300', 'NAVIGATE'];
   }
   if (key === 'pay' && paymentConfirmed() && name === 'Action / Cek status pembayaran') {
-    return ['NODE', byKey.get(state.phase === 'paid' ? 'upload' : ringkasan())[2], 'NAVIGATE'];
+    return ['NODE', byKey.get(registration.phase === 'paid' ? 'upload' : ringkasan())[2], 'NAVIGATE'];
   }
   const first = data.a[0];
   if (first?.[0] === 'NODE' && !first[2]?.includes('SCROLL') && !byFrame.has(first[1])) return null;
   return first;
 }
 
-function actionLabel(node) {
+function actionLabel(node, parents) {
   const t = firstText(node);
+  if (isRegistrationMenuItem(node[1], parents[0]?.[1])) return registrationListLabel;
+  if (key === 'login-browse' && t === 'Masuk dan isi formulir') return 'Masuk';
+  if (key === 'menu-upload' && node[1] === 'Kembali ke pendaftaran') return uploadSummaryLabel;
   if (viewingSavedForm() && t === createBillLabel) return returnToSummaryLabel;
   if (key === 'pay' && paymentConfirmed() && t === 'Cek status pembayaran') return paymentNextLabel();
-  if (key === 'bill' && state.phase === 'paid' && t === 'Lihat tagihan') return 'Unggah';
-  if (node[4].program) return programs[node[4].program].name;
+  if (key === 'bill' && registration.phase === 'paid' && t === 'Lihat tagihan') return paymentNextLabel();
+  if (node[4].program) {
+    const program = programs[node[4].program];
+    return program.level === 'S1' ? program.name : `${program.name} · ${program.level}`;
+  }
   if (/^Action \/ /.test(node[1]) && t) return t;
-  if (/^(Icon \/ copy)/.test(node[1])) return 'Salin nomor virtual account';
+  if (/^Icon \/ copy/.test(node[1])) return 'Salin nomor virtual account';
   if (/^(Dokumen \/ Belum diunggah)/.test(node[1])) return 'Unggah pas foto terbaru';
   return t || node[1];
 }
@@ -585,16 +919,14 @@ function activeTabs(stage, frameKey) {
   if (!isCatalog(key)) return;
   const tabs = stage.querySelector('[data-layer="Active filters"]');
   if (!tabs) return;
-  const active = key === 'catalog' ? 'Semua' : key.toUpperCase();
-  for (const child of tabs.children) {
+  const level = catalogLevel(key);
+  const active = level === 'catalog' ? 'Semua' : level.toUpperCase();
+  for (const child of tabs.querySelectorAll('[data-action]')) {
     const t = child.innerText.trim();
     if (!['Semua', 'S1', 'S2', 'S3'].includes(t)) continue;
     if (child.hasAttribute('data-action')) child.setAttribute('aria-pressed', String(t === active));
     if (key === frameKey) continue;
-    child.style.backgroundColor = t === active ? '#edf3fb' : 'transparent';
-    child.style.borderRadius = '999px';
-    const caption = child.querySelector('.text');
-    if (caption) caption.style.color = t === active ? '#0b3692' : '#4d5665';
+    child.dataset.variant = t === active ? 'default' : 'secondary';
   }
 }
 
@@ -603,7 +935,8 @@ const progressSteps = { draft: 2, bill: 2, pay: 2, upload: 3, review: 3, revisio
 function updateProgress(stage, previousKey, next, motion) {
   const steps = stage.querySelector('[data-layer="Registration progress"] > [data-layer="Steps"]');
   if (!steps) return;
-  const active = progressSteps[next];
+  const paidSummary = next === 'bill' && registration.phase === 'paid';
+  const active = paidSummary ? progressSteps.upload : progressSteps[next];
   const before = progressSteps[previousKey];
   steps.setAttribute('role', 'list');
   steps.setAttribute('aria-label', 'Tahap pendaftaran');
@@ -611,7 +944,10 @@ function updateProgress(stage, previousKey, next, motion) {
     const index = Number(item.dataset.layer.slice(5));
     item.setAttribute('role', 'listitem');
     item.querySelector('[data-layer="Step marker"]')?.setAttribute('aria-hidden', 'true');
-    if (index === active) item.setAttribute('aria-current', 'step');
+    if (index === active) {
+      item.setAttribute('aria-current', 'step');
+      item.toggleAttribute('data-paid-step', paidSummary);
+    }
     else {
       const status = document.createElement('span');
       status.className = 'sr-only';
@@ -643,18 +979,16 @@ function restoreFocus(stage, previous) {
 
 function catalogFeedback(stage) {
   if (!isCatalog(key)) return;
-  const count = Number(key !== 'catalog') + Object.keys(filter).filter(name => filter[name] !== filterDefaults[name]).length;
-  const filterButton = stage.querySelector('[data-layer="Action / Filter"]');
-  if (filterButton && count) {
-    const badge = document.createElement('span');
-    badge.className = 'filter-count';
-    badge.textContent = count;
-    badge.setAttribute('aria-hidden', 'true');
-    filterButton.setAttribute('aria-description', count + ' filter aktif');
-    filterButton.append(badge);
+  const badges = stage.querySelectorAll('[data-layer="Active filters"] > [data-slot="badge"]');
+  if (badges.length) {
+    const level = catalogLevel(key);
+    badges[0].querySelector('.copy').textContent = level === 'catalog' ? 'Semua jenjang' : level.toUpperCase();
+    if (filter.wave === filterDefaults.wave) badges[1]?.remove();
+    else if (badges[1]) badges[1].querySelector('.copy').textContent = filter.wave;
   }
+  updateFilterIndicator(stage);
   const heading = stage.querySelector('[data-layer="Search result heading"]');
-  if (heading && (count || query.trim()) && ![...heading.children].some(el => /^\d+ program studi$/.test(el.textContent))) {
+  if (heading && ![...heading.children].some(el => /^\d+ program studi$/.test(el.textContent))) {
     const total = document.createElement('span');
     total.className = 'catalog-total';
     total.textContent = displayedPrograms.length + ' program studi';
@@ -662,8 +996,57 @@ function catalogFeedback(stage) {
   }
 }
 
+function updateFilterIndicator(stage, count = Number(catalogLevel(key) !== 'catalog') +
+  Object.keys(filter).filter(name => filter[name] !== filterDefaults[name]).length) {
+  const button = stage.querySelector('[data-layer="Action / Filter"]');
+  if (!button) return;
+  button.querySelector('.filter-count')?.remove();
+  button.removeAttribute('aria-description');
+  if (!count) return;
+  const badge = document.createElement('span');
+  badge.className = 'filter-count';
+  badge.textContent = count;
+  badge.setAttribute('aria-hidden', 'true');
+  button.setAttribute('aria-description', count + ' filter aktif');
+  button.append(badge);
+}
+
+function mobileNavigation(stage, portal, entries) {
+  const summary = key === 'registrations' || ['draft', 'bill'].includes(key) || usesSummaryNavigation(key);
+  const payment = ['invoices', 'pay'].includes(key);
+  const current = (route, related = false) => key === route ? 'page' : related ? 'location' : null;
+  const groups = portal ? [
+    { label: 'Pendaftaran', items: [
+      { route: 'registrations', label: registrationListLabel, icon: 'home', current: current('registrations', summary) },
+      { route: 'invoices', label: 'Pembayaran', icon: 'wallet', current: current('invoices', payment) },
+      { route: 'withdrawals', label: withdrawalListLabel, icon: 'squareX', current: current('withdrawals', isWithdrawal(key)) }
+    ] },
+    { label: 'Informasi', items: [
+      { route: 'portal-catalog', label: 'Program studi', icon: 'graduationCap', current: current('portal-catalog', isPortalProgram(key) || isPortalFilter(key)) }
+    ] }
+  ] : [{ items: [
+    { route: 'catalog', label: 'Program studi', icon: 'graduationCap', current: current('catalog', isCatalog(key) || key === 'detail') },
+    { href: 'https://pmb.uii.ac.id/jadwal/', label: 'Jalur & jadwal', icon: 'calendar' }
+  ] }];
+  const footer = [
+    { route: portal ? 'help' : 'public-help', label: 'Pusat bantuan', icon: 'help',
+      current: ['help', 'public-help'].includes(key) ? 'page' : null }
+  ];
+  if (!portal) footer.unshift({
+    route: state.signedIn ? 'portal-catalog' : 'login-browse', label: 'Daftar sekarang', icon: 'arrowRight', primary: true
+  });
+  const oldTrigger = stage.querySelector('[data-layer="Buka navigasi"]');
+  entries.delete(oldTrigger?.dataset.action);
+  return mountMobileNavigation(stage, {
+    label: portal ? 'Menu portal pendaftar' : 'Menu utama PMB',
+    groups, footer,
+    linkFor: route => portalLink(route, 'mobile-nav-' + route, entries),
+    canOpen: () => !pendingSubmission && !app.hasAttribute('data-navigating')
+  });
+}
+
 function revealUpload(motion) {
-  const attach = app.querySelector('[data-layer="Action / Pilih berkas"]');
+  const attach = app.querySelector('.upload-choose');
   if (!attach) return;
   attach.focus({ preventScroll: true });
   attach.closest('.upload-zone')?.scrollIntoView({ block: 'center', behavior: allowsMotion(motion) ? 'smooth' : 'instant' });
@@ -705,17 +1088,85 @@ function replaceCatalogResults(current, next, nextActions) {
   return true;
 }
 
+function portalProgramContent(stage, contentStage) {
+  const catalog = isPortalCatalog(key);
+  const content = contentStage.querySelector(catalog ? '[data-layer="Program discovery"]' : '[data-layer="Main"]');
+  const container = stage.querySelector(':scope > [data-layer="Workspace"]') ?? stage;
+  container.querySelector(':scope > :is([data-layer="Main content"], [data-layer="Main"])').replaceWith(content);
+  stage.classList.add('portal-program-stage');
+  if (catalog) {
+    const hero = contentStage.querySelector(':scope > [data-layer="Hero"]');
+    if (hero) content.prepend(hero);
+    return;
+  }
+
+  const overview = content.querySelector('[data-layer="Program overview"]');
+  const programTitle = overview.querySelector('h1');
+  const cardTitle = document.createElement('h2');
+  cardTitle.className = programTitle.className;
+  cardTitle.style.cssText = programTitle.style.cssText;
+  cardTitle.classList.add('portal-program-card-title');
+  cardTitle.replaceChildren(...programTitle.childNodes);
+  programTitle.replaceWith(cardTitle);
+
+  const heading = document.createElement('header');
+  heading.className = 'portal-section-heading';
+  heading.dataset.layer = 'Section heading';
+  heading.innerHTML = '<p data-slot="overline">Ruang pendaftar</p><h1>Detail program studi</h1><p>Periksa informasi program studi dan pilihan pendaftaran.</p>';
+  content.prepend(heading);
+}
+
+function configureProgramDetail(stage) {
+  const program = programs[browsingProgram];
+  if (!demoProgramSlugs.includes(browsingProgram)) stage.querySelector('[data-layer="Durasi studi"]')?.remove();
+  const accreditation = stage.querySelector('[data-layer="Accreditation"] [data-slot="badge"]');
+  if (accreditation && program.accreditation !== 'Unggul') accreditation.dataset.variant = 'secondary';
+  if (program.demoAdmission) return;
+  stage.querySelector('[data-layer="Requirements"]')?.remove();
+  const admission = stage.querySelector('[data-layer="Choose admission"]');
+  const official = document.createElement('a');
+  official.dataset.slot = 'button';
+  official.dataset.variant = 'outline';
+  official.href = program.level === 'S1' ? 'https://pmb.uii.ac.id/prodi/' : 'https://pmb.uii.ac.id/pascasarjana/program-studi/';
+  official.append('Lihat informasi resmi UII');
+  admission.innerHTML = '<h2>Informasi pendaftaran</h2><p>Lihat jalur, jadwal, dan persyaratan untuk program ini di web resmi PMB UII.</p>';
+  admission.classList.add('program-official-admission');
+  admission.append(official);
+}
+
+function normalizePortalPageHeadings(stage) {
+  for (const section of stage.querySelectorAll('.portal-scroll [data-layer="Section heading"]')) {
+    const heading = section.querySelector(':scope > .portal-section-heading') ?? section;
+    const title = heading.querySelector(':scope > h1');
+    if (!title) continue;
+    heading.classList.add('portal-section-heading');
+    const description = title.nextElementSibling;
+    if (description?.matches('p, .text')) description.dataset.slot = 'page-description';
+    const overline = title.previousElementSibling ?? document.createElement('p');
+    overline.dataset.slot = 'overline';
+    if (!overline.parentElement) {
+      overline.textContent = 'Ruang pendaftar';
+      title.before(overline);
+    }
+    if (section.parentElement.dataset.layer === 'Welcome') section.parentElement.classList.add('portal-page-heading-row');
+  }
+}
+
 async function render(options = {}) {
   const { motion: pointer = false, keepScroll = true, focusHeading = false, pickedFile = false, catalogUpdate = false, resume, notice } = options;
   const token = ++generation;
   const motion = allowsMotion(pointer);
-  const path = routePath(key);
+  const path = routeHref(key);
   const changingPage = !!visiblePath && path !== visiblePath;
   const next = resultKey();
   app.toggleAttribute('data-navigating', changingPage);
   startPageLoad(motion || !visiblePath);
   try {
-    const frame = await getFrame(thumbnailId(next));
+    const [frame, sentFrame, shellFrame] = await Promise.all([
+      next === 'public-help' ? getPublicHelpFrame() : getFrame(thumbnailId(next)),
+      verificationSummaries.has(next) ? getFrame(thumbnailId('sent')) : null,
+      isPortalProgram(key) ? getFrame(thumbnailId('draft')) : null
+    ]);
     if (token !== generation) return;
     if (next !== resultKey()) return render({ ...options, motion: false });
     const previousKey = screenKey;
@@ -727,29 +1178,60 @@ async function render(options = {}) {
     const savedForm = viewingSavedForm();
     closeChoices();
     const nextActions = new Map();
-    const stage = draw(frame, {
+    const env = {
       actions: nextActions, fieldFor, input, selectFor, select, copy: textValue, actionFor, actionLabel,
-      skip: node => (savedForm && ['Choose payment', 'Secure payment'].includes(node[1])) ||
+      linkFor: (name, action) => name === backToProgram ? sitePath('/program-studi/' + action[1]) : null,
+      skip: (node, parent) => (savedForm && ['Choose payment', 'Secure payment'].includes(node[1])) ||
+        (isBrowsingAccount(key) && ['Program pilihan', backToProgram].includes(node[1])) ||
+        (isPortalCatalog(key) && ['Belum yakin dengan pilihanmu?', 'Four steps'].includes(node[1])) ||
+        ((parent[1] === 'Desktop / Sidebar' || parent[1] === 'Pendaftaran / grup') &&
+          (['Dokumen persyaratan', 'Formulir pendaftaran'].includes(node[1]) || /^Navigasi \/ (Dokumen|Formulir) \//.test(node[1]))) ||
         (!!node[4].program && !displayedPrograms.includes(node[4].program))
+    };
+    const stage = draw(shellFrame || frame, env);
+    stage.classList.toggle('mobile-layout', (shellFrame || frame)[3][2] < 500);
+    if (shellFrame) portalProgramContent(stage, draw(frame, env));
+    if (key === 'detail' || key === 'portal-detail') configureProgramDetail(stage);
+    if (lists.has(key) || (key === 'draft' && needsProgram())) {
+      showRegistrationList(stage, key, recordsForDisplay(), nextActions, portalLink);
+    }
+    if (key === 'accepted') addWithdrawalToResult(stage, registration, nextActions, portalLink);
+    if (key === 'withdrawal') showWithdrawal(stage, registration, nextActions, portalLink, reason => {
+      if (!canRequestWithdrawal(registration)) return;
+      registration.withdrawal = {
+        programs: withdrawalPrograms(registration),
+        reason,
+        submittedAt: new Date().toISOString()
+      };
+      save();
+      return navigate('withdrawal', { notice: 'Pengajuan pengunduran diri tersimpan.' });
     });
     stage.classList.toggle('saved-form', savedForm);
-    if (savedForm || (key === 'menu-form' && formSaved())) {
-      stage.querySelector('[data-action][aria-label="Pembayaran"]')?.style.removeProperty('opacity');
-    }
-    const documentLink = stage.querySelector('[data-layer^="Navigasi / Dokumen / Default /"], [data-layer="Pendaftaran / grup"] > [data-layer="Dokumen persyaratan"]');
-    if (documentLink?.hasAttribute('data-action')) {
-      documentLink.style.removeProperty('opacity');
-    } else if (documentLink) {
-      documentLink.style.opacity = '.62';
-      documentLink.setAttribute('role', 'button');
-      documentLink.setAttribute('aria-disabled', 'true');
-    }
+    stage.querySelector('[data-action][aria-label="Pembayaran"]')?.style.removeProperty('opacity');
     activeTabs(stage, next);
     wireFields(stage);
     catalogFeedback(stage);
-    if (key === 'niu') wireNIUCopy(stage, nextActions);
-    if (key === 'pay' && paymentConfirmed()) {
-      wirePaymentConfirmation(stage, { phase: state.phase, applicant: state.name || defaults.name });
+    if (accountStep(key) === 'niu') wireNIUCopy(stage, nextActions);
+    if (key === 'form') wireProgramChoices(stage, registration, savedForm, () => {
+      save();
+      const name = programs[registration.choices[0]]?.name;
+      const sidebar = stage.querySelector('.portal-program-choices');
+      if (sidebar) showSidebarPrograms(sidebar, registration.choices);
+      const description = stage.querySelector('[data-layer="Section heading"] > .text:last-child .copy');
+      if (description) description.textContent = name
+        ? 'S1 ' + name + ' · ' + registration.offer.track + ' · ' + registration.offer.wave + '. Periksa data dari akunmu, lalu buat tagihan formulir.'
+        : 'Lengkapi pilihan program studi dan data pendaftaran sebelum membuat tagihan.';
+    });
+    if (key === 'form' && !savedForm) {
+      wirePaymentChoices(stage, registration.paymentMethod, id => { registration.paymentMethod = id; save(); });
+    }
+    if (key === 'pay') {
+      const method = paymentMethod(registration.paymentMethod);
+      if (paymentConfirmed()) wirePaymentConfirmation(stage, {
+        phase: registration.phase, applicant: registration.applicant.name || defaults.name, method,
+        invoiceNumber: registrationCodes(registration).invoice
+      });
+      else wirePaymentInstructions(stage, method);
     }
     for (const trigger of stage.querySelectorAll('[data-layer^="Icon / copy"][data-action]')) {
       trigger.classList.add('copy-action');
@@ -757,8 +1239,34 @@ async function render(options = {}) {
       check.classList.add('copied-icon');
       trigger.append(check);
     }
-    if (isFilter(key)) syncFilterCount(stage);
-    if (key === 'upload' || key === 'replace') wireUpload(stage, nextActions, pickedFile && motion);
+    if (isFilter(key)) {
+      groupFilterHeading(stage);
+      syncFilterCount(stage);
+    }
+    if (['upload', 'replace', 'review', 'review-revision'].includes(key)) {
+      const openDocument = createDocumentPreview(stage);
+      if (key === 'upload' || key === 'replace') wireUpload(stage, nextActions, pickedFile && motion, openDocument);
+      const uploadTarget = key === 'upload' ? { kind: uploadDocument, select: selectUploadDocument }
+        : key === 'replace' ? { kind: 'graduation', select: (_, pointer) => revealUpload(pointer), only: 'graduation' } : null;
+      wireReadyDocuments(stage, documentSelection, openDocument, uploadTarget);
+      if (key === 'review-revision') showReplacementPreview(stage, documentSelection(documentName('graduation')));
+    }
+    let submittedDetail;
+    if (sentFrame || key === 'sent' || isSubmittedDocument(key)) {
+      const documents = flatten(sentFrame || frame, node => node[1] === 'Document identity')
+        .map(node => node[5].map(field => textValue(field, [node])));
+      if (!isSubmittedDocument(key)) {
+        showSubmittedDocuments(stage, documents, name => {
+          const route = submittedDocumentRoute(name);
+          return portalLink(route || 'sent', 'document-' + name, nextActions);
+        }, key);
+      } else {
+        submittedDetail = documents.find(([name]) => submittedDocumentRoute(name) === key);
+        const revisionLink = key === 'sent-kelulusan' && verificationSummary(key) === 'revision'
+          ? portalLink('replace', 'revise-submitted-document', nextActions) : null;
+        showSubmittedDocument(stage, submittedDetail, documentSelection(submittedDetail[0]), revisionLink);
+      }
+    }
     if (key === 'review') wireReviewEdit(stage, pointer => {
       if (!pendingSubmission && key === 'review') navigate('upload', { motion: pointer })?.then(() => revealUpload(pointer));
     });
@@ -771,22 +1279,61 @@ async function render(options = {}) {
       const menu = stage.querySelector('[data-layer="Menu situs"]');
       menu?.setAttribute('role', 'navigation');
       menu?.setAttribute('aria-label', isPublic(key) ? 'Menu utama PMB' : 'Menu portal pendaftar');
+      if (key === 'menu-form') {
+        menu?.querySelector(`[data-action][aria-label="${registrationListLabel}"]`)?.setAttribute('aria-current', 'location');
+      }
+      if (!isPublic(key)) {
+        addWithdrawalMenuItem(menu?.querySelector('[data-layer="Pendaftaran / grup"]'), null,
+          key === 'menu-withdrawals' ? 'location' : null, nextActions);
+      }
     }
     const portal = !isPublic(key);
-    stage.classList.toggle('mobile-layout', frame[3][2] < 500);
+    stage.classList.toggle('public-pmb-stage', !portal && (isCatalog(key) || key === 'detail' || key === 'public-help'));
+    stage.classList.toggle('account-stage', isAccount(key));
     stage.classList.toggle('public-help', key === 'public-help');
+    if (key === 'public-help') {
+      for (const current of stage.querySelectorAll('header > [data-layer="Panduan"], footer > [data-layer="Pusat bantuan"]')) {
+        current.setAttribute('aria-current', 'page');
+      }
+    }
     stage.classList.toggle('portal-help', key === 'help');
     if (portal) {
-      portalShell(stage);
-      wirePortalNotifications(stage, state.phase, (destination, pointer) => {
+      portalShell(stage, nextActions);
+      normalizePortalPageHeadings(stage);
+      const codes = registrationCodes(registration);
+      const breadcrumbs = {
+        'portal-detail': {
+          parentRoute: isPortalCatalog(history.state?.pmbPreviousRoute) ? history.state.pmbPreviousRoute : 'portal-catalog',
+          parentLabel: 'Program studi',
+          name: programs[browsingProgram].name
+        },
+        upload: { parentRoute: 'bill', parentLabel: codes.registration, name: 'Unggah dokumen' },
+        review: { parentRoute: 'upload', parentLabel: 'Unggah dokumen', name: 'Tinjau dokumen' },
+        replace: { parentRoute: 'revision', parentLabel: codes.registration, name: 'Revisi dokumen' },
+        'review-revision': { parentRoute: 'replace', parentLabel: 'Revisi dokumen', name: 'Tinjau revisi' },
+        sent: { parentRoute: verificationSummary(key), parentLabel: codes.registration, name: 'Berkas terkirim' },
+        letter: { parentRoute: 'accepted', parentLabel: codes.registration, name: 'Surat penerimaan' },
+        withdrawal: { parentRoute: 'withdrawals', parentLabel: withdrawalListLabel, name: codes.registration }
+      };
+      const recordTrail = registration.id && !isMenu(key) && isScopedRoute(key)
+        ? { parentRoute: key === 'pay' ? 'invoices' : 'registrations', parentLabel: key === 'pay' ? 'Pembayaran' : registrationListLabel,
+            name: key === 'form' ? 'Formulir pendaftaran' : key === 'pay' ? codes.invoice : codes.registration }
+        : null;
+      const trail = submittedDetail
+        ? { parentRoute: verificationSummary(key), parentLabel: codes.registration, name: submittedDetail[0] }
+        : breadcrumbs[key] ?? recordTrail;
+      if (trail) showPortalBreadcrumb(stage, trail, nextActions);
+      wirePortalNotifications(stage, registration.phase, (destination, pointer) => {
         if (pendingSubmission) return;
         if (key === 'replace' && destination === 'replace') revealUpload(pointer);
         else navigate(destination, { motion: pointer });
       });
     }
+    if (stage.classList.contains('mobile-layout') && !isMenu(key)) mobileNavigation(stage, portal, nextActions);
     const updatedCatalog = current?.classList.contains('mobile-layout') === stage.classList.contains('mobile-layout') &&
       replaceCatalogResults(current, stage, nextActions);
     const shown = updatedCatalog ? current : stage;
+    if (updatedCatalog) updateFilterIndicator(shown);
     if (!updatedCatalog) {
       const viewport = document.createElement('div');
       viewport.className = 'viewport';
@@ -809,7 +1356,7 @@ async function render(options = {}) {
     const heading = shown.querySelector('h1');
     const pageTitle = heading?.textContent.trim().replace(/\s+/g, ' ') || frame[1].replace(/\s*\/\s*(Desktop|Mobile)$/, '');
     document.title = pageTitle + ' · PMB UII';
-    document.body.style.backgroundColor = stage.style.backgroundColor || '#f6f7fa';
+    document.body.style.backgroundColor = stage.style.backgroundColor || 'var(--background)';
     const returnAction = resume?.action && (
       shown.querySelector(`[data-action="${CSS.escape(resume.action)}"]`) ||
       (resume.label && shown.querySelector(`[data-action][aria-label="${CSS.escape(resume.label)}"]`))
@@ -833,6 +1380,10 @@ async function render(options = {}) {
     if (token === generation) {
       app.removeAttribute('data-navigating');
       finishPageLoad();
+      if (openMenuOnRender) {
+        openMenuOnRender = false;
+        app.querySelector('.mobile-nav-toggle')?.click();
+      }
     }
   }
 }
@@ -864,7 +1415,9 @@ function simulateSubmission(trigger, message, motion) {
   const originalLabel = trigger.getAttribute('aria-label');
   const originalCaption = caption?.textContent;
   const inputs = [...app.querySelectorAll('input[data-field]')];
+  const paymentChoices = app.querySelector('.payment-methods');
   inputs.forEach(input => { input.readOnly = true; });
+  if (paymentChoices) paymentChoices.disabled = true;
   trigger.setAttribute('aria-busy', 'true');
   trigger.setAttribute('aria-disabled', 'true');
   trigger.setAttribute('aria-label', message);
@@ -881,6 +1434,7 @@ function simulateSubmission(trigger, message, motion) {
         clearTimeout(timeout);
         resolve(false);
         inputs.forEach(input => { input.readOnly = false; });
+        if (paymentChoices) paymentChoices.disabled = false;
         trigger.removeAttribute('aria-busy');
         trigger.removeAttribute('aria-disabled');
         trigger.removeAttribute('data-submitting');
@@ -903,15 +1457,39 @@ function filename(file) {
   return file.name + ' · ' + size;
 }
 
-function pick(kind, motion, trigger) {
-  pendingFile = { kind, motion, trigger };
-  picker.accept = kind === 'photo' ? '.jpg,.jpeg,.png' : '.pdf,.jpg,.jpeg,.png';
-  picker.value = '';
-  picker.click();
+function documentSelection(name) {
+  const kind = documentKind(name);
+  const revised = kind === 'graduation' && (key === 'review-revision' || (registration.revised && isSubmittedView(key)));
+  const slot = revised ? 'replacement' : kind;
+  return {
+    upload: uploadPreviews.get((registration.id ?? 'demo') + ':' + slot),
+    replaced: revised || Boolean(registration.documentFiles?.[kind])
+  };
+}
+
+function selectUploadDocument(kind, motion) {
+  if (key !== 'upload') return;
+  if (uploadDocument === kind) return revealUpload(motion);
+  uploadDocument = kind;
+  uploadError = '';
+  render().then(() => {
+    if (key === 'upload' && uploadDocument === kind) revealUpload(motion);
+  });
+}
+
+function pick() {
+  app.querySelector('.upload-input')?.click();
+}
+
+function clearUploadPreview(id) {
+  const previous = uploadPreviews.get(id);
+  if (previous) URL.revokeObjectURL(previous.url);
+  uploadPreviews.delete(id);
 }
 
 function acceptFile(kind, file, motion) {
-  if (!file || !kind || (kind === 'photo' ? key !== 'upload' : key !== 'replace')) return;
+  if (!file || (kind === 'replacement' ? key !== 'replace' : key !== 'upload' || !documentName(kind))) return;
+  if (key === 'upload') uploadDocument = kind;
   const extension = file.name.toLowerCase().split('.').at(-1);
   const accepted = kind === 'photo' ? ['jpg', 'jpeg', 'png'] : ['pdf', 'jpg', 'jpeg', 'png'];
   const knownType = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', pdf: 'application/pdf' }[extension];
@@ -920,36 +1498,119 @@ function acceptFile(kind, file, motion) {
   } else if (!file.size || file.size > 5 * 1024 * 1024) {
     uploadError = !file.size ? 'Berkas kosong. Pilih berkas lain.' : 'Ukuran berkas melebihi 5 MB.';
   } else {
+    const id = (registration.id ?? 'demo') + ':' + kind;
+    clearUploadPreview(id);
+    uploadPreviews.set(id, { url: URL.createObjectURL(file), image: extension !== 'pdf' });
     uploadError = '';
-    state[kind] = filename(file);
-    state[kind + 'Ready'] = true;
+    if (kind === 'photo' || kind === 'replacement') {
+      registration[kind] = filename(file);
+      registration[kind + 'Ready'] = true;
+    } else {
+      registration.documentFiles = { ...registration.documentFiles, [kind]: filename(file) };
+    }
     save();
   }
   const current = key;
   const pickedFile = !uploadError;
   render({ pickedFile, motion }).then(() => {
     if (key !== current) return;
-    app.querySelector('[data-layer="Action / Pilih berkas"]')?.focus({ preventScroll: true });
-    if (pickedFile && app.querySelector('.upload-selection')) announce('Berkas siap ditinjau.', motion);
+    revealUpload(motion);
+    if (pickedFile) announce('Berkas siap ditinjau.', motion);
   });
 }
 
-picker.addEventListener('change', () => {
-  if (pendingFile) acceptFile(pendingFile.kind, picker.files[0], pendingFile.motion);
-  pendingFile = null;
-});
-picker.addEventListener('cancel', () => {
-  pendingFile?.trigger.focus({ preventScroll: true });
-  pendingFile = null;
-});
-
-function wireUpload(stage, nextActions, animateSelection) {
-  const kind = key === 'upload' ? 'photo' : 'replacement';
-  const ready = state[kind + 'Ready'];
-  const attach = stage.querySelector('[data-layer="Action / Pilih berkas"]');
-  const zone = stage.querySelector('[data-layer="Upload zone"]') ?? attach?.parentElement;
-  if (!attach || !zone) return;
-  zone.classList.add('upload-zone');
+function wireUpload(stage, nextActions, animateSelection, openDocument) {
+  const kind = key === 'upload' ? uploadDocument : 'replacement';
+  const photo = kind === 'photo';
+  const revision = kind === 'replacement';
+  const selectedFile = photo || revision ? registration[kind + 'Ready'] && registration[kind] : registration.documentFiles?.[kind];
+  const previewId = (registration.id ?? 'demo') + ':' + kind;
+  const selected = selectedFile ? uploadPreviews.get(previewId) : null;
+  const previous = stage.querySelector('[data-layer="Upload zone"], [data-layer="Replacement upload"]');
+  if (!previous) return;
+  previous.querySelectorAll('[data-action]').forEach(el => nextActions.delete(el.dataset.action));
+  const zone = document.createElement('div');
+  zone.id = 'document-upload';
+  zone.className = 'upload-zone';
+  zone.dataset.slot = 'empty';
+  zone.setAttribute('aria-labelledby', 'upload-title');
+  zone.innerHTML = `
+    <div class="upload-header" data-slot="empty-header">
+      <div class="upload-media" data-slot="empty-icon"></div>
+      <h3 id="upload-title" data-slot="empty-title"></h3>
+      <p id="upload-description" data-slot="empty-description"></p>
+    </div>
+    <div class="upload-actions" data-slot="empty-content">
+      <button class="upload-choose" data-slot="button" data-variant="outline" type="button" aria-describedby="upload-description"></button>
+      <input class="upload-input" type="file" hidden>
+    </div>
+  `;
+  const name = documentName(revision ? 'graduation' : kind);
+  const existingName = revision ? 'Berkas sebelumnya' : name;
+  const existingRow = !photo && [...stage.querySelectorAll('[data-layer="Document identity"]')]
+    .find(row => row.querySelector('[data-layer="Nama dokumen"]')?.textContent.trim() === existingName);
+  const currentFile = selectedFile || (existingRow && existingRow.querySelector('.file-label')?.textContent.trim());
+  const preview = documentMedia(name, revision && selectedFile
+    ? { upload: selected, replaced: true } : documentSelection(name));
+  const heading = zone.querySelector('h3');
+  const description = zone.querySelector('#upload-description');
+  const media = zone.querySelector('.upload-media');
+  const controls = zone.querySelector('.upload-actions');
+  const choose = zone.querySelector('.upload-choose');
+  const input = zone.querySelector('.upload-input');
+  heading.textContent = revision ? 'Unggah dokumen pengganti' : (photo ? 'Unggah ' : 'Ganti ') + name.toLowerCase();
+  const fileRules = (photo ? 'JPG atau PNG' : 'PDF, JPG, atau PNG') + ' · Maks. 5 MB';
+  const dragHint = document.createElement('span');
+  dragHint.className = 'upload-drag-hint';
+  dragHint.textContent = currentFile
+    ? 'Seret berkas pengganti ke sini atau pilih dari perangkat.'
+    : 'Seret berkas ke sini atau pilih dari perangkat.';
+  description.append(dragHint, document.createTextNode(fileRules));
+  input.accept = photo ? '.jpg,.jpeg,.png' : '.pdf,.jpg,.jpeg,.png';
+  const uploadIcon = icon('upload');
+  uploadIcon.dataset.icon = 'inline-start';
+  choose.append(uploadIcon, currentFile ? 'Ganti berkas' : 'Pilih berkas');
+  choose.addEventListener('click', pick);
+  input.addEventListener('change', () => {
+    if (input.isConnected) acceptFile(kind, input.files[0], !choose.matches(':focus-visible'));
+  });
+  const fileLabel = preview.sample ? currentFile + ' · Berkas contoh' : currentFile;
+  if (currentFile) {
+    const file = document.createElement('p');
+    file.className = 'upload-file-name';
+    file.textContent = fileLabel;
+    heading.after(file);
+    if (!preview.imageUrl && !preview.pdfUrl) {
+      dragHint.classList.remove('upload-drag-hint');
+      dragHint.textContent = 'Pilih ulang berkas untuk menampilkan pratinjau. ';
+    }
+  }
+  if (currentFile && (preview.imageUrl || preview.pdfUrl)) {
+    const view = document.createElement('button');
+    view.type = 'button';
+    view.className = 'upload-preview-trigger';
+    view.setAttribute('aria-haspopup', 'dialog');
+    view.setAttribute('aria-label', 'Perbesar pratinjau ' + name.toLowerCase());
+    view.addEventListener('click', () => openDocument({ name, file: fileLabel, ...preview }));
+    if (preview.imageUrl) {
+      const image = document.createElement('img');
+      image.className = 'upload-photo-preview';
+      image.alt = '';
+      image.src = preview.imageUrl;
+      view.append(image);
+    } else {
+      const thumbnail = document.createElement('span');
+      thumbnail.className = 'upload-pdf-preview';
+      view.append(thumbnail);
+      showPdfPreview(thumbnail, preview.pdfUrl, true);
+    }
+    view.append(icon('eye'));
+    media.append(view);
+    media.toggleAttribute('data-feedback-enter', animateSelection);
+  } else {
+    media.append(icon(currentFile ? 'note' : 'upload'));
+  }
+  previous.replaceWith(zone);
   zone.addEventListener('dragover', event => {
     if (!event.dataTransfer.types.includes('Files')) return;
     event.preventDefault();
@@ -967,64 +1628,72 @@ function wireUpload(stage, nextActions, animateSelection) {
   });
   if (uploadError) {
     const error = document.createElement('p');
-    error.className = 'field-error upload-error';
+    error.id = 'upload-error';
+    error.className = 'field-error';
     error.setAttribute('role', 'alert');
     error.textContent = uploadError;
     zone.append(error);
+    zone.setAttribute('data-invalid', '');
+    choose.setAttribute('aria-describedby', 'upload-description upload-error');
   }
-  if (ready) {
-    const item = document.createElement('div');
-    item.className = 'upload-selection';
-    item.toggleAttribute('data-feedback-enter', animateSelection);
-    item.append(icon('check'));
-    const file = document.createElement('span');
-    file.textContent = state[kind];
-    file.setAttribute('aria-label', 'Berkas siap: ' + state[kind]);
-    const remove = iconButton('close', 'Hapus berkas terpilih');
-    remove.addEventListener('click', event => {
-      state[kind] = defaults[kind];
-      state[kind + 'Ready'] = false;
-      uploadError = '';
-      save();
-      render().then(() => {
-        app.querySelector('[data-layer="Action / Pilih berkas"]')?.focus({ preventScroll: true });
-        announce('Berkas terpilih dihapus.', event.detail > 0);
-      });
-    });
-    item.append(file, remove);
-    zone.insertBefore(item, attach.parentElement === zone ? attach : null);
-    attach.querySelector('.copy').textContent = 'Ganti berkas';
-    attach.setAttribute('aria-label', 'Ganti berkas');
-    const photoRow = stage.querySelector('[data-layer^="Dokumen / Belum diunggah"]');
-    if (photoRow) {
-      successBadge(photoRow.querySelector('[data-layer="Badge / neutral-upload"]'));
-      photoRow.setAttribute('aria-label', 'Ganti pas foto terbaru');
-      const hint = photoRow.querySelector('[data-layer="Unggah"] .copy');
-      if (hint) hint.textContent = 'Ganti';
+  if (selectedFile) {
+    if (selected && !selected.image) {
+      const link = document.createElement('a');
+      link.className = 'document-pdf-action';
+      link.dataset.slot = 'button';
+      link.dataset.variant = 'outline';
+      link.href = selected.url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.textContent = 'Buka PDF';
+      zone.append(link);
     }
-    if (key === 'replace') {
+    if (photo || revision) {
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.dataset.slot = 'button';
+      remove.dataset.variant = 'ghost';
+      remove.textContent = 'Hapus';
+      remove.setAttribute('aria-label', 'Hapus berkas terpilih');
+      remove.addEventListener('click', event => {
+        clearUploadPreview(previewId);
+        registration[kind] = defaults[kind];
+        registration[kind + 'Ready'] = false;
+        uploadError = '';
+        save();
+        render().then(() => {
+          app.querySelector('.upload-choose')?.focus({ preventScroll: true });
+          announce('Berkas terpilih dihapus.', event.detail > 0);
+        });
+      });
+      controls.append(remove);
+    }
+    if (revision) {
       const next = document.createElement('button');
       next.type = 'button';
-      next.className = 'web-primary action-feedback';
+      next.className = 'web-primary action-feedback review-revision-action';
       next.textContent = 'Tinjau revisi';
       next.addEventListener('click', event => navigate('review-revision', { motion: event.detail > 0 }));
-      zone.append(next);
+      zone.after(next);
     }
+  }
+  const uploadRow = stage.querySelector('[data-layer^="Dokumen / Belum diunggah"], [data-layer^="Dokumen / Perlu revisi"]');
+  if (uploadRow) {
+    if (!revision && registration.photoReady) successBadge(uploadRow.querySelector('[data-layer="Badge / neutral-upload"]'));
+    nextActions.delete(uploadRow.dataset.action);
+    for (const attr of ['data-action', 'role', 'tabindex', 'aria-label']) uploadRow.removeAttribute(attr);
+    uploadRow.classList.remove('surface-feedback');
+    uploadRow.querySelectorAll('[data-layer="Unggah"], [data-layer="Perbaiki"], [data-layer^="Icon / chevron-right"]').forEach(el => el.remove());
   }
   const review = stage.querySelector('[data-layer="Action / Tinjau & kirim berkas"]');
   if (review) {
     review.setAttribute('role', 'button');
     review.setAttribute('aria-label', 'Tinjau & kirim berkas');
-    review.setAttribute('aria-disabled', String(!ready));
-    if (!ready) {
-      const guidance = zone.querySelector('[data-layer="Unggah pas foto terbaru"]');
-      if (guidance) {
-        guidance.id = 'photo-required';
-        review.setAttribute('aria-describedby', guidance.id);
-      }
-    }
-    if (ready) {
+    review.setAttribute('aria-disabled', String(!registration.photoReady));
+    if (!registration.photoReady) review.setAttribute('aria-description', 'Lengkapi pas foto terbaru sebelum meninjau berkas.');
+    if (registration.photoReady) {
       review.classList.add('web-primary', 'action-feedback');
+      review.dataset.variant = 'default';
       review.dataset.action = review.dataset.figmaId;
       review.tabIndex = 0;
       nextActions.set(review.dataset.action, { action: ['NODE', '14001:1503', 'NAVIGATE'], name: 'Tinjau unggahan', label: 'Tinjau & kirim berkas' });
@@ -1040,32 +1709,51 @@ function deleteFilters() {
 function applyFilters(next, motion) {
   if (/Reset filter/i.test(next)) {
     filterDraft = { ...filterDefaults };
-    return navigate('filter', { keepScroll: true, motion });
+    return navigate(isPortalFilter(key) ? 'portal-filter' : 'filter', { keepScroll: true, motion });
   }
   Object.assign(filter, filterDraft);
-  return navigate(filterLevels[key] || 'catalog', { motion });
+  return navigate(filterCatalogs[key], { motion });
 }
 
-function chooseProgram(slug) {
-  if (slug === state.program) return;
-  const fields = ['phase', 'photo', 'replacement', 'photoReady', 'replacementReady', 'revised'];
-  state.registrations ??= {};
-  state.registrations[state.program] = Object.fromEntries(fields.map(name => [name, state[name]]));
-  const registration = state.registrations[slug] || defaults;
-  for (const name of fields) state[name] = registration[name];
-  state.program = slug;
+function startRegistration(slug, source = state) {
+  const existing = Object.values(records).find(record => record.phase === 'draft' && record.choices[0] === slug);
+  if (existing) registration = existing;
+  else {
+    const id = nextRegistrationId(records);
+    registration = registrationRecord(slug, defaults, source, id);
+    records[id] = registration;
+  }
+  uploadDocument = 'photo';
   save();
 }
 
 async function activate({ action, name, label }, motion, trigger) {
   const [type, destination, sub] = action;
   const visit = (route, settings) => navigate(route, { motion, trigger, ...settings });
+  if (type === 'ROUTE') {
+    if (name === 'Action / Reset pencarian' || (destination === 'portal-catalog' && isPublic(key))) deleteFilters();
+    const parentLink = trigger.dataset.action === 'verification-breadcrumb' ||
+      trigger.dataset.slot === 'sidebar-menu-button' && usesSummaryNavigation(key);
+    if (parentLink && history.state?.pmbPreviousRoute === destination) return history.back();
+    return visit(destination, { keepScroll: isCatalog(key) && isCatalog(destination) });
+  }
+  if (type === 'REGISTRATION') {
+    if (!Object.hasOwn(records, sub)) return;
+    registration = records[sub];
+    uploadDocument = 'photo';
+    return visit(destination);
+  }
   if (type === 'PROGRAM') {
     browsingProgram = destination;
-    return visit('detail');
+    return visit(isPortalCatalog(key) ? 'portal-detail' : 'detail');
+  }
+  if (type === 'PURCHASE') {
+    state.signedIn = true;
+    startRegistration(destination);
+    return visit('form');
   }
   if (type === 'COPY') {
-    const subject = label === 'Salin NIU' ? 'NIU' : 'Nomor virtual account';
+    const subject = label.replace(/^Salin (.)/, (_, first) => first.toUpperCase());
     try {
       await navigator.clipboard.writeText(destination);
       if (!trigger.isConnected) return;
@@ -1092,44 +1780,65 @@ async function activate({ action, name, label }, motion, trigger) {
   }
   let next = byFrame.get(destination);
   if (!next) return;
-  if (next === 'login' && (key === 'detail' || key === 'menu-detail')) chooseProgram(browsingProgram);
+  if (next === 'login' && (key === 'detail' || key === 'menu-detail')) { state.pendingProgram = browsingProgram; save(); }
   if (isFilter(key)) {
     if (/Tutup filter/.test(name)) return closeTemporaryPage(motion);
     if (/Tampilkan hasil|Reset filter/.test(name)) return applyFilters(name, motion);
   }
   if (/Reset pencarian/.test(name)) deleteFilters();
-  if (isCatalog(key) && isMenu(next)) next = 'menu-public';
+  if (isCatalog(key) && isPublic(key) && isMenu(next)) next = 'menu-public';
+  if (isWithdrawal(key) && isMenu(next)) next = 'menu-withdrawals';
   if (key === 'help' && next === 'menu-public') {
-    next = { draft: 'menu-draft', bill: 'menu-pay', paid: 'menu-upload', revision: 'menu-revision' }[state.phase] || 'menu-sent';
+    next = { draft: 'menu-draft', bill: 'menu-pay', paid: 'menu-upload', revision: 'menu-revision' }[registration.phase] || 'menu-sent';
   }
-  if (isCatalog(key) && /Filter/.test(name)) next = key === 'catalog' ? 'filter' : 'filter-' + key;
-  if (!isPublic(key) && /^(Ringkasan|Ringkasan pendaftaran)$/i.test(label)) next = ringkasan();
+  if (!isPublic(key) && /^(Ringkasan|Ringkasan pendaftaran)$/i.test(label)) next = registration.id || state.signedIn ? 'registrations' : ringkasan();
+  if (key === 'review-revision' && next === 'replace') return visit(next)?.then(() => revealUpload(motion));
   const submittingForm = key === 'form' && name === 'Action / ' + createBillLabel;
   if (submittingForm && formSaved()) return visit(ringkasan());
-  if (key === 'pay' && next === 'upload' && !['bill', 'draft', 'paid'].includes(state.phase)) return visit(ringkasan());
+  if (submittingForm && !validChoices(registration)) {
+    const error = app.querySelector('#program-choice-error');
+    error.hidden = false;
+    for (const field of app.querySelectorAll('.program-choice-trigger[data-placeholder]')) {
+      field.setAttribute('aria-invalid', 'true');
+      field.closest('[data-slot="field"]').setAttribute('data-invalid', '');
+    }
+    error.focus();
+    return;
+  }
+  if (key === 'pay' && next === 'upload' && !['bill', 'draft', 'paid'].includes(registration.phase)) return visit(ringkasan());
   const canSubmit = (key !== 'form' || submittingForm) && !(key === 'pay' && paymentConfirmed());
-  const submission = canSubmit && submissions[key]?.next === next ? submissions[key] : undefined;
+  const step = accountStep(key);
+  const submission = canSubmit && submissions[step]?.next === next ? submissions[step] : undefined;
   if (submission?.fields && !validate(submission.fields)) return;
   if (submission && !await simulateSubmission(trigger, submission.pending, motion)) return;
-  if (key === 'login' && next === 'form') {
-    if (state.phase !== 'draft') next = ringkasan();
+  if (step === 'login' && next === 'form') {
+    state.signedIn = true;
+    if (isBrowsingAccount(key)) {
+      deleteFilters();
+      next = 'portal-catalog';
+    } else {
+      startRegistration(loginProgram());
+      delete state.pendingProgram;
+    }
+  } else if (isBrowsingAccount(key) && isAccount(next)) {
+    next += '-browse';
   }
   if (submittingForm) {
-    state.phase = 'bill';
+    if (!preview && !registration.id) startRegistration(primaryProgram(), registration);
+    registration.phase = 'bill';
   }
   if (key === 'pay' && next === 'upload') {
-    state.phase = 'paid';
+    registration.phase = 'paid';
   }
-  if (key === 'upload' && next === 'review' && name !== 'Tinjau unggahan') return pick('photo', motion, trigger);
-  if (key === 'replace' && next === 'review-revision') return pick('replacement', motion, trigger);
+  if (key === 'replace' && next === 'review-revision') return pick();
   if (key === 'review' && next === 'waiting') {
-    state.photoReady = false;
-    state.phase = 'waiting';
+    registration.photoReady = false;
+    registration.phase = 'waiting';
   }
   if (key === 'review-revision' && next === 'waiting') {
-    state.replacementReady = false;
-    state.revised = true;
-    state.phase = 'waiting';
+    registration.replacementReady = false;
+    registration.revised = true;
+    registration.phase = 'waiting';
   }
   save();
   const keepScroll = isCatalog(key) && isCatalog(next) && !/Reset/.test(name);
@@ -1150,7 +1859,12 @@ async function runAction(el, motion = false) {
 app.addEventListener('click', event => {
   const el = event.target.closest('[data-action]');
   const native = event.target.closest('button, input, select, a');
-  if (el && (!native || (native === el && native.tagName === 'BUTTON'))) runAction(el, event.detail > 0);
+  if (!el || (native && native !== el)) return;
+  if (el.matches('a[data-slot="link"]')) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+  } else if (native && native.tagName !== 'BUTTON') return;
+  runAction(el, event.detail > 0);
 });
 app.addEventListener('keydown', event => {
   if (!['Enter', ' '].includes(event.key) || !event.target.matches('[data-action]:not(a, button)')) return;
@@ -1159,6 +1873,7 @@ app.addEventListener('keydown', event => {
 });
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape' || event.defaultPrevented || (!isMenu(key) && !isFilter(key))) return;
+  if (app.querySelector('.mobile-drawer[open]')) return;
   event.preventDefault();
   closeTemporaryPage(false);
 });
@@ -1182,8 +1897,4 @@ shortPortal.addEventListener('change', () => {
   if (!dims.matches && !isPublic(key) && !pendingSubmission) render();
 });
 key = resolvePath();
-if (['revision', 'waiting', 'accepted', 'declined'].includes(key)) {
-  state.phase = key;
-  save();
-}
 render();

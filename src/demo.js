@@ -9,14 +9,15 @@ const sections = [
     ['waiting-revised', 'Menunggu verifikasi ulang', 'waiting', 'waiting', { revised: true }],
     ['accepted', 'Hasil seleksi · Diterima', 'accepted'],
     ['declined', 'Hasil seleksi · Tidak diterima', 'declined'],
-    ['letter', 'Surat penerimaan', 'accepted']
+    ['letter', 'Surat penerimaan', 'accepted'],
+    ['withdrawals', 'Undur diri · Beberapa pendaftaran']
   ]],
   ['Katalog dan bantuan', [
     ['catalog', 'Katalog program studi'],
     ['detail', 'Detail program studi'],
     ['s1', 'Hasil filter S1'],
-    ['s2', 'Hasil kosong S2'],
-    ['s3', 'Hasil kosong S3'],
+    ['s2', 'Hasil filter S2'],
+    ['s3', 'Hasil filter S3'],
     ['public-help', 'Panduan publik'],
     ['help', 'Bantuan portal'],
     ['filter', 'Filter mobile · Semua'],
@@ -25,6 +26,7 @@ const sections = [
     ['filter-s3', 'Filter mobile · S3']
   ]],
   ['Akun dan pembayaran', [
+    ['registrations', 'Beberapa pendaftaran'],
     ['login', 'Masuk dengan NIU'],
     ['create', 'Buat akun NIU'],
     ['niu', 'NIU berhasil dibuat'],
@@ -80,9 +82,15 @@ export function mountDemoControls({ active, onSelect, onExit }) {
   const list = panel.querySelector('.demo-list');
   const info = panel.querySelector('.demo-description');
   const exit = panel.querySelector('.demo-exit');
+  const restart = document.querySelector('#restart-demo');
+  const mobileRestart = restart.cloneNode(true);
+  mobileRestart.removeAttribute('id');
+  mobileRestart.className = 'demo-option demo-restart-mobile';
+  mobileRestart.addEventListener('click', () => restart.click());
 
   toggle.prepend(icon('layers'));
   panel.querySelector('.demo-panel-header').append(closeButton);
+  panel.querySelector('.demo-navigation').append(mobileRestart);
   exit.hidden = !active;
   info.textContent = active ? 'Pratinjau dimulai dari ' + active.label + '.' : 'Buka state untuk diuji tanpa mengubah progres pendaftaran.';
   for (const [name, entries] of sections) {

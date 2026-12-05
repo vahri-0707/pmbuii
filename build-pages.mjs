@@ -10,7 +10,7 @@ const dist = new URL('./dist/', project);
 const routes = JSON.parse(await readFile(new URL('design/routes.json', project), 'utf8'));
 const paths = new Set([
   ...routes.map(([, path]) => path),
-  ...Object.keys(programs).map(slug => '/program-studi/' + slug),
+  ...Object.keys(programs).flatMap(slug => ['/program-studi/' + slug, '/portal/program-studi/' + slug]),
   '/portal',
   '/gateway',
   '/gateway/state'
@@ -26,11 +26,6 @@ await Promise.all([
   cp(new URL('public/assets/', project), new URL('assets/', dist), { recursive: true }),
   writeFile(new URL('.nojekyll', dist), '')
 ]);
-
-// Keep the installed font lookup without publishing macOS font files.
-const css = new URL('src/style.css', dist);
-const stylesheet = await readFile(css, 'utf8');
-await writeFile(css, stylesheet.replace(/, url\("\/fonts\/rounded-[a-z]+\.otf"\) format\("opentype"\)/g, ''));
 
 await Promise.all([...paths].map(async path => {
   const directory = new URL('.' + path.replace(/\/?$/, '/'), dist);

@@ -1,35 +1,9 @@
-const paths = {
-  check: ['m5 12 4 4L19 6'],
-  arrowRight: ['M5 12h14m-7-7 7 7-7 7'],
-  bell: ['M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9', 'M10 21a2.5 2.5 0 0 0 4 0'],
-  copy: ['M8 8h11a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2Z', 'M16 4V3H5a2 2 0 0 0-2 2v11h1'],
-  eye: ['M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z', 'M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z'],
-  eyeOff: ['m3 3 18 18', 'M9.8 6.2A12 12 0 0 1 12 6c6.4 0 10 6 10 6a14 14 0 0 1-3 3.4', 'M6.5 7.5A15 15 0 0 0 2 12s3.6 6 10 6a11 11 0 0 0 4.2-.8'],
-  close: ['m6 6 12 12M18 6 6 18'],
-  restart: ['M3 12a9 9 0 1 1 2.7 6.4', 'M3 4v8h8'],
-  layers: ['m12 3 9 5-9 5-9-5 9-5Z', 'm3 12 9 5 9-5', 'm3 16 9 5 9-5'],
-  file: ['M13 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9l-6-6Z', 'M13 3v6h6M8 13h8m-8 4h5']
-};
+import { filledPmbIcon as icon } from './pmb-icons.js';
+
+export { icon };
+
 let sequence = 0;
 let openChoice;
-
-export function icon(name) {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '1.5');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  for (const d of paths[name]) {
-    const path = document.createElementNS(ns, 'path');
-    path.setAttribute('d', d);
-    svg.append(path);
-  }
-  return svg;
-}
 
 export function iconButton(name, label) {
   const button = document.createElement('button');
@@ -38,6 +12,21 @@ export function iconButton(name, label) {
   button.setAttribute('aria-label', label);
   button.append(icon(name));
   return button;
+}
+
+export function passwordToggle(input, accessibleName = 'kata sandi') {
+  const toggle = iconButton('eye', 'Tampilkan ' + accessibleName);
+  toggle.classList.add('password-toggle');
+  toggle.append(icon('eyeOff'));
+  toggle.setAttribute('aria-controls', input.id);
+  toggle.addEventListener('click', event => {
+    const visible = input.type === 'password';
+    toggle.toggleAttribute('data-keyboard', event.detail === 0);
+    input.type = visible ? 'text' : 'password';
+    toggle.classList.toggle('revealed', visible);
+    toggle.setAttribute('aria-label', (visible ? 'Sembunyikan ' : 'Tampilkan ') + accessibleName);
+  });
+  return toggle;
 }
 
 export function closeChoices() {
@@ -51,6 +40,7 @@ export function selectMenu(field, spec, onSelect) {
   trigger.type = 'button';
   trigger.className = control.className + ' choice-trigger';
   trigger.style.cssText = control.style.cssText;
+  trigger.dataset.slot = 'select-trigger';
   trigger.dataset.control = spec.name;
   trigger.setAttribute('role', 'combobox');
   trigger.setAttribute('aria-haspopup', 'listbox');
@@ -70,10 +60,14 @@ export function selectMenu(field, spec, onSelect) {
   let typeTimer;
   const menu = { close };
   const enabled = spec.options.map((option, index) => option.disabled ? -1 : index).filter(index => index >= 0);
+  const optionLabel = option => option.label ?? option.value;
 
   function updateCaption() {
-    if (caption) caption.textContent = value;
-    trigger.setAttribute('aria-label', spec.label + ': ' + value);
+    const selected = spec.options.find(option => option.value === value);
+    const display = selected ? optionLabel(selected) : spec.placeholder ?? value;
+    if (caption) caption.textContent = display;
+    trigger.toggleAttribute('data-placeholder', !selected && Boolean(spec.placeholder));
+    trigger.setAttribute('aria-label', spec.label + ': ' + display);
     buttons.forEach((button, i) => button.setAttribute('aria-selected', String(spec.options[i].value === value)));
   }
   updateCaption();
@@ -125,16 +119,18 @@ export function selectMenu(field, spec, onSelect) {
     panel.dataset.instant = String(keyboard);
     panel.setAttribute('role', 'listbox');
     panel.setAttribute('aria-label', spec.label);
-    buttons = spec.options.map(({ value: optionValue, disabled, detail }, i) => {
+    buttons = spec.options.map((option, i) => {
+      const { value: optionValue, disabled, detail } = option;
       const row = document.createElement('div');
       row.id = id + '-' + i;
       row.className = 'choice-option';
+      row.dataset.slot = 'select-item';
       row.setAttribute('role', 'option');
       row.setAttribute('aria-selected', String(optionValue === value));
       if (disabled) row.setAttribute('aria-disabled', 'true');
       const text = document.createElement('span');
       text.className = 'choice-label';
-      text.textContent = optionValue;
+      text.textContent = optionLabel(option);
       if (detail) {
         const note = document.createElement('small');
         note.textContent = detail;
@@ -224,11 +220,12 @@ export function selectMenu(field, spec, onSelect) {
     const search = typed + k.toLocaleLowerCase('id');
     if (!panel) show(true);
     if (!panel) return;
-    const find = text => enabled.find(i => spec.options[i].value.toLocaleLowerCase('id').startsWith(text));
+    const find = text => enabled.find(i => optionLabel(spec.options[i]).toLocaleLowerCase('id').startsWith(text));
     const match = find(search) ?? find(k.toLocaleLowerCase('id'));
     typed = match === undefined ? '' : search;
     if (match !== undefined) focusOption(match);
     clearTimeout(typeTimer);
     typeTimer = setTimeout(() => { typed = ''; }, 550);
   });
+  return trigger;
 }

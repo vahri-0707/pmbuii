@@ -31,7 +31,9 @@ jobs:
         id: pages
         uses: actions/configure-pages@v5
       - name: Build static site
-        run: npm run build
+        run: |
+          npm ci --omit=optional
+          npm run build
         env:
           PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
       - uses: actions/upload-pages-artifact@v4

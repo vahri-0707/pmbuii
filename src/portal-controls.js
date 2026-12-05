@@ -9,23 +9,23 @@ const paymentNextSteps = {
   declined: ['Tinjau hasil seleksi', 'Buka ringkasan untuk membaca hasil seleksi dan melihat pilihan jalur lain.']
 };
 
-export function wirePaymentConfirmation(stage, { phase, applicant }) {
+export function wirePaymentConfirmation(stage, { phase, applicant, method, invoiceNumber }) {
   const original = stage.querySelector('[data-layer="Virtual account instructions"]');
   const action = original?.querySelector('[data-layer="Action / Cek status pembayaran"]');
   if (!action) return;
 
   const invoice = stage.querySelector('[data-layer="Order detail"] [data-layer="Nomor tagihan"]:not(.text)');
   const amount = original.querySelector('[data-layer="Amount"] > .text:last-child').textContent;
-  const bank = original.querySelector('[data-layer="Bank Syariah Indonesia"]').textContent;
   const receipt = document.createElement('section');
   receipt.className = 'payment-receipt';
+  receipt.dataset.slot = 'card';
   receipt.setAttribute('aria-labelledby', 'payment-receipt-title');
   receipt.innerHTML = `
-    <div class="payment-receipt-header">
+    <div class="payment-receipt-header" data-slot="card-header">
       <div class="payment-receipt-status">
         <span class="payment-receipt-check"></span>
         <div>
-          <h2 id="payment-receipt-title">Pembayaran lunas</h2>
+          <h2 id="payment-receipt-title" data-slot="card-title">Pembayaran lunas</h2>
           <p>Biaya formulir pendaftaran</p>
         </div>
       </div>
@@ -34,15 +34,15 @@ export function wirePaymentConfirmation(stage, { phase, applicant }) {
         <strong></strong>
       </div>
     </div>
-    <dl class="payment-receipt-details"></dl>
+    <dl class="payment-receipt-details" data-slot="card-content"></dl>
   `;
   receipt.querySelector('.payment-receipt-check').append(icon('check'));
   receipt.querySelector('strong').textContent = amount;
   const details = receipt.querySelector('dl');
   for (const [label, value] of [
-    ['Nomor tagihan', invoice?.lastElementChild.textContent || 'INV-2026-00842'],
+    ['Nomor tagihan', invoiceNumber],
     ['Nama pendaftar', applicant],
-    ['Metode pembayaran', 'Virtual account · ' + bank]
+    ['Metode pembayaran', method.receipt]
   ]) {
     const row = document.createElement('div');
     const term = document.createElement('dt');
@@ -56,12 +56,13 @@ export function wirePaymentConfirmation(stage, { phase, applicant }) {
 
   const next = document.createElement('section');
   next.className = 'payment-next';
+  next.dataset.slot = 'card';
   next.setAttribute('aria-labelledby', 'payment-next-title');
   next.innerHTML = `
-    <div class="payment-next-copy">
-      <p class="payment-next-label">Langkah berikutnya</p>
-      <h2 id="payment-next-title"></h2>
-      <p class="payment-next-description"></p>
+    <div class="payment-next-copy" data-slot="card-header">
+      <p class="payment-next-label" data-slot="overline">Langkah berikutnya</p>
+      <h2 id="payment-next-title" data-slot="card-title"></h2>
+      <p class="payment-next-description" data-slot="card-description"></p>
     </div>
   `;
   const [title, description] = paymentNextSteps[phase];
@@ -106,7 +107,7 @@ const portalNotices = {
 };
 
 export function wirePortalNotifications(stage, phase, onNext) {
-  const header = stage.querySelector(':scope > header');
+  const header = stage.querySelector(':scope > header, .portal-toolbar');
   const anchor = header?.querySelector(':scope > :is([data-layer="Identitas pendaftar"], [data-layer="Buka navigasi"], [data-layer="Tutup menu"])');
   if (!anchor || !('showPopover' in HTMLElement.prototype)) return;
 
@@ -199,4 +200,78 @@ export function wireReviewEdit(stage, onEdit) {
   actions.className = 'review-actions';
   submit.before(actions);
   actions.append(submit, edit);
+}
+
+export function showSubmittedDocuments(stage, documents, linkForDocument, phase) {
+  const status = stage.querySelector('[data-layer="Registration status"]');
+  const count = status?.querySelector('[data-layer="Document count"]');
+  const resultCard = stage.querySelector('[data-layer="Selection result"]');
+  const legacyRows = stage.querySelectorAll('[data-layer="Ready to submit"] > [data-layer^="Dokumen / Siap dikirim"]');
+  if (!documents.length || !(count || resultCard || legacyRows.length)) return;
+
+  const section = document.createElement('section');
+  section.className = 'submitted-documents';
+  if (legacyRows.length) {
+    section.setAttribute('aria-label', 'Berkas terkirim');
+  } else {
+    const heading = document.createElement(resultCard ? 'h2' : 'h3');
+    heading.id = 'submitted-documents-title';
+    heading.textContent = 'Berkas terkirim';
+    section.setAttribute('aria-labelledby', heading.id);
+    section.append(heading);
+  }
+  const list = document.createElement('ul');
+  list.setAttribute('role', 'list');
+  section.append(list);
+  for (const [title, filename] of documents) {
+    const item = document.createElement('li');
+    const link = linkForDocument(title);
+    const copy = document.createElement('div');
+    const titleRow = document.createElement('div');
+    titleRow.className = 'submitted-document-title';
+    const name = document.createElement('strong');
+    const detail = document.createElement('span');
+    detail.className = 'submitted-document-file';
+    name.textContent = title;
+    detail.textContent = filename;
+    titleRow.append(name);
+    copy.append(titleRow, detail);
+    const fileIcon = document.createElement('span');
+    fileIcon.className = 'submitted-document-icon';
+    fileIcon.append(icon('note'));
+    link.append(fileIcon, copy);
+    if (phase === 'revision') {
+      const needsRevision = title === 'Ijazah / surat keterangan lulus';
+      const badge = document.createElement('span');
+      badge.dataset.slot = 'badge';
+      badge.dataset.variant = needsRevision ? 'warning' : 'success';
+      badge.textContent = needsRevision ? 'Perlu revisi' : 'Terverifikasi';
+      titleRow.append(badge);
+    }
+    link.append(icon('chevronRight'));
+    item.append(link);
+    list.append(item);
+  }
+
+  if (count) {
+    const result = count.querySelector('[data-layer="Hasil seleksi belum tersedia."]');
+    count.replaceWith(section);
+    if (result) section.after(result);
+    if (phase === 'waiting') {
+      status.querySelectorAll(':scope > :is([data-layer="Next action"], [data-layer="Divider"])').forEach(el => el.remove());
+    } else if (phase === 'revision') {
+      const action = status.querySelector(':scope > [data-layer="Next action"]');
+      const deadline = action?.querySelector(':scope > .text');
+      if (deadline) {
+        deadline.classList.add('revision-status-deadline');
+        action.replaceWith(deadline);
+      }
+    }
+  } else if (resultCard) {
+    section.dataset.slot = 'card';
+    resultCard.after(section);
+  } else {
+    legacyRows[0].before(section);
+    legacyRows.forEach(row => row.remove());
+  }
 }

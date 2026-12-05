@@ -1,4 +1,4 @@
-import { icon, iconButton } from './controls.js';
+import { icon, iconButton, passwordToggle } from './controls.js';
 import { mountDemoLinks } from './demo.js';
 import { sitePath } from './site-path.js';
 import { allowsMotion, announce, dismissNotice, setTaskStatus } from './feedback.js';
@@ -97,18 +97,12 @@ function make(tag, className, text) {
   return node;
 }
 
-function glyph(name) {
-  const node = make('span', 'gateway-icon');
-  node.style.setProperty('--glyph', 'url("' + sitePath('/assets/gateway/' + name + '.svg') + '")');
-  node.setAttribute('aria-hidden', 'true');
-  return node;
-}
-
 function link(label, destination, back = false) {
   const local = Object.hasOwn(screens, destination);
-  const a = make('a', 'gateway-link');
+  const a = make('a');
+  a.dataset.slot = 'link';
   a.href = local ? (explorer ? statePage + '?layar=' + destination : portal) : destination;
-  if (back) a.append(glyph('arrow-left'));
+  if (back) a.append(icon('arrowLeft'));
   a.append(label);
   if (local) a.addEventListener('click', event => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -139,7 +133,7 @@ function stepper() {
     const name = make('span', 'gateway-step-label');
     const marker = make('span', 'gateway-step-marker');
     marker.setAttribute('aria-hidden', 'true');
-    marker.append(make('span', 'gateway-step-number', (index + 1) + '.'), glyph('check'));
+    marker.append(make('span', 'gateway-step-number', (index + 1) + '.'), icon('check'));
     name.append(marker, label);
     item.append(name, make('span', 'sr-only'));
     list.append(item);
@@ -158,22 +152,31 @@ function updateStepper(list, active, motion) {
 }
 
 function banner(title, text, success = false) {
-  const box = make('div', 'gateway-banner' + (success ? ' gateway-success' : ''));
+  const box = make('div', 'gateway-banner');
+  box.dataset.slot = 'alert';
+  box.dataset.variant = success ? 'success' : 'destructive';
   box.setAttribute('role', success ? 'status' : 'alert');
   box.tabIndex = -1;
-  const content = make('div', 'gateway-banner-copy');
-  content.append(make('strong', '', title), make('p', '', text));
-  box.append(glyph(success ? 'check' : 'circle-alert'), content);
+  const heading = make('div', 'gateway-banner-heading');
+  heading.dataset.slot = 'alert-title';
+  heading.append(icon(success ? 'check' : 'circleAlert'), title);
+  const description = make('p', '', text);
+  description.dataset.slot = 'alert-description';
+  box.append(heading, description);
   return box;
 }
 
 function field(name) {
   const spec = fields[name];
   const wrap = make('div', 'gateway-field');
+  wrap.dataset.slot = 'field';
   const label = make('label', '', spec.label);
+  label.dataset.slot = 'field-label';
   label.htmlFor = 'gateway-' + name;
-  const control = make('div', 'gateway-input');
-  const input = make('input');
+  const control = make('div', 'gateway-input web-control');
+  control.dataset.slot = 'input-group';
+  const input = make('input', 'edit');
+  input.dataset.slot = 'input';
   input.id = label.htmlFor;
   input.name = name;
   input.type = spec.password ? 'password' : 'text';
@@ -188,26 +191,12 @@ function field(name) {
   }
   control.append(input);
   if (spec.password) {
-    const toggle = make('button', 'gateway-eye password-toggle action-feedback');
-    toggle.type = 'button';
-    toggle.setAttribute('aria-controls', input.id);
-    function update() {
-      const masked = input.type === 'password';
-      toggle.setAttribute('aria-label', masked ? 'Tampilkan kata sandi' : 'Sembunyikan kata sandi');
-      toggle.classList.toggle('revealed', !masked);
-    }
-    toggle.append(glyph('eye'), glyph('eye-off'));
-    toggle.addEventListener('click', event => {
-      toggle.toggleAttribute('data-keyboard', event.detail === 0);
-      input.type = input.type === 'password' ? 'text' : 'password';
-      update();
-    });
-    update();
-    control.append(toggle);
+    control.append(passwordToggle(input, spec.label.toLowerCase()));
   }
   wrap.append(label, control);
   if (spec.hint) {
-    const hint = make('p', 'gateway-hint', spec.hint);
+    const hint = make('p', '', spec.hint);
+    hint.dataset.slot = 'field-description';
     hint.id = input.id + '-hint';
     input.setAttribute('aria-describedby', hint.id);
     wrap.append(hint);
@@ -218,6 +207,7 @@ function field(name) {
 
 function clearError(input) {
   input.removeAttribute('aria-invalid');
+  input.closest('[data-slot="field"]').removeAttribute('data-invalid');
   document.getElementById(input.id + '-error')?.remove();
   const hint = document.getElementById(input.id + '-hint');
   if (hint) input.setAttribute('aria-describedby', hint.id);
@@ -226,13 +216,16 @@ function clearError(input) {
 
 function showError(input, message) {
   clearError(input);
-  const error = make('p', 'gateway-field-error', message);
+  const error = make('p', 'field-error', message);
+  error.dataset.slot = 'field-error';
   error.id = input.id + '-error';
   error.setAttribute('role', 'alert');
   const hint = input.getAttribute('aria-describedby');
   input.setAttribute('aria-describedby', hint ? hint + ' ' + error.id : error.id);
   input.setAttribute('aria-invalid', 'true');
-  input.closest('.gateway-field').append(error);
+  const field = input.closest('[data-slot="field"]');
+  field.setAttribute('data-invalid', '');
+  field.append(error);
   input.focus();
 }
 
@@ -241,11 +234,12 @@ function mountForm(recovery) {
   const side = make('div', 'gateway-account');
   const header = make('header', 'gateway-header');
   const logo = make('img', 'gateway-logo');
-  logo.src = sitePath('/assets/gateway/logo.png');
+  logo.src = sitePath('/assets/7f17c4064f41210d37ab8fe75c1c86772e04dd0a.png');
   logo.alt = 'Universitas Islam Indonesia';
   header.append(logo, link('Bantuan akun', helpURL));
   const region = make('main', recovery ? 'gateway-main gateway-main-recovery' : 'gateway-main');
   const form = make('form', 'gateway-form');
+  form.setAttribute('aria-labelledby', 'gateway-title');
   form.noValidate = true;
   let pointerSubmit = false;
   form.addEventListener('click', event => {
@@ -259,7 +253,6 @@ function mountForm(recovery) {
   if (recovery) {
     form.classList.add('gateway-recovery');
     const back = link('Kembali ke halaman masuk', 'login', true);
-    back.classList.add('gateway-recovery-back');
     form.append(back, stepper(), make('h1'));
   }
   region.append(form);
@@ -279,9 +272,10 @@ function render({ focus = false, instant = false } = {}) {
   const motion = allowsMotion(focus && !instant);
   const title = recovery ? form.querySelector('h1') : make('h1');
   title.textContent = spec.title;
+  title.id = 'gateway-title';
   title.tabIndex = -1;
   const body = recovery ? make('div', 'gateway-recovery-body') : form;
-  if (motion) body.dataset.enter = '';
+  body.toggleAttribute('data-feedback-enter', motion);
   if (recovery) {
     updateStepper(form.querySelector('.gateway-stepper'), spec.step, !!previousForm && motion);
     if (spec.description) body.append(make('p', 'gateway-recovery-description', spec.description));
@@ -297,13 +291,19 @@ function render({ focus = false, instant = false } = {}) {
   if (spec.notice) body.append(banner(...spec.notice));
   if (spec.fields) {
     const group = make('div', 'gateway-fields');
+    group.dataset.slot = 'field-group';
     group.append(...spec.fields.map(field));
     body.append(group);
   }
   if (spec.success) body.append(banner('Kata sandi berhasil diubah', 'Gunakan kata sandi baru saat masuk ke UII Gateway.', true));
   const actions = make('div', 'gateway-actions');
-  const submit = make('button', 'gateway-primary action-feedback', spec.action);
+  const submit = make('button', 'gateway-primary action-feedback primary-action');
+  submit.dataset.slot = 'button';
+  submit.dataset.variant = 'default';
   submit.type = 'submit';
+  const arrow = icon('arrowRight');
+  arrow.dataset.icon = 'inline-end';
+  submit.append(make('span', '', spec.action), arrow);
   actions.append(submit);
   if (spec.previous) actions.append(link(...spec.previous));
   if (spec.secondary) actions.append(link(...spec.secondary));
@@ -359,10 +359,12 @@ function submitForm(form, button, motion) {
   const inputs = [...form.querySelectorAll('input')];
   inputs.forEach(input => { input.readOnly = true; });
   button.setAttribute('aria-disabled', 'true');
+  button.setAttribute('data-submitting', '');
   form.setAttribute('aria-busy', 'true');
-  button.style.setProperty('--task-duration', submitDuration + 'ms');
+  button.style.setProperty('--submission-duration', submitDuration + 'ms');
   button.toggleAttribute('data-motion', motion);
-  button.textContent = progressLabels[scene];
+  const buttonLabel = button.querySelector('span');
+  buttonLabel.textContent = progressLabels[scene];
   setTaskStatus(progressLabels[scene]);
   pending = setTimeout(() => {
     pending = undefined;
@@ -375,8 +377,9 @@ function submitForm(form, button, motion) {
       if (read(key).trim() !== codes[key]) {
         form.removeAttribute('aria-busy');
         button.removeAttribute('aria-disabled');
+        button.removeAttribute('data-submitting');
         button.removeAttribute('data-motion');
-        button.textContent = spec.action;
+        buttonLabel.textContent = spec.action;
         inputs.forEach(input => { input.readOnly = false; });
         setTaskStatus('');
         invalid(key, scene === 'mfa' ? 'Kode autentikator tidak sesuai. Coba lagi.' :
@@ -471,7 +474,7 @@ function updatePanel() {
 
 document.body.classList.add('gateway-page');
 demoToggle.querySelector('span').textContent = explorer ? 'State Gateway' : 'ID & OTP demo';
-demoToggle.prepend(icon(explorer ? 'layers' : 'file'));
+demoToggle.prepend(icon(explorer ? 'layers' : 'note'));
 restart.prepend(icon('restart'));
 mountDemoLinks([[explorer ? portal : statePage, explorer ? 'Portal Gateway' : 'State Gateway'], [sitePath('/'), 'PMB']]);
 panel.querySelector('h2').textContent = explorer ? 'State Gateway' : 'ID, sandi, dan OTP demo';
