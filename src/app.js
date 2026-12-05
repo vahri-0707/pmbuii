@@ -9,7 +9,7 @@ import { appPathname, sitePath } from './site-path.js';
 import { createDocumentPreview, documentKind, documentMedia, documentName, showPdfPreview, showReplacementPreview, showSubmittedDocument, submittedDocumentRoute, wireReadyDocuments } from './document-preview.js';
 
 import { admittedProgram, applicantFrom, canRequestWithdrawal, demoOffer, loadRegistrations, nextRegistrationId, registrationCodes,
-  registrationListLabel, registrationRecord, registrationSummaryRoute, requiredProgramChoices, validChoices,
+  registrationListLabel, registrationRecord, registrationSummaryRoute, validChoices,
   withdrawalListLabel, withdrawalPrograms } from './registrations.js';
 import { showRegistrationList, showSidebarPrograms, wireProgramChoices } from './registration-controls.js';
 import { addWithdrawalMenuItem, addWithdrawalToResult, showWithdrawal } from './withdrawal-controls.js';
@@ -52,33 +52,45 @@ const profile = previewSaved ?? saved;
 const registrationPreview = preview && (scopedRoutes.has(preview.route) || ['registrations', 'withdrawals'].includes(preview.route));
 const state = { ...applicantFrom(defaults), ...applicantFrom(profile),
   niu: profile.niu || defaults.niu, signedIn: Boolean(registrationPreview || profile.signedIn), pendingProgram: profile.pendingProgram };
-const records = loadRegistrations(preview ? previewSaved ?? {} : saved, defaults);
-if (registrationPreview && !previewSaved) {
-  if (preview.id === 'registrations') {
+const savedRecords = loadRegistrations(saved, defaults);
+const previewStart = preview && !previewSaved ? prepareDemo(preview, savedRecords,
+  initialParams.get('pendaftaran') ?? new URL(demoReturnPath(), location.origin).searchParams.get('pendaftaran')) : null;
+const records = previewSaved ? loadRegistrations(previewSaved, defaults) : previewStart?.records ?? savedRecords;
+const legacyPreview = previewSaved && !previewSaved.fullRegistrationSnapshot;
+if (legacyPreview) {
+  for (const [id, record] of Object.entries(savedRecords)) {
+    if (!Object.hasOwn(records, id)) records[id] = record;
+  }
+}
+
+function prepareDemo(spec, currentRecords, preferredId) {
+  const records = { ...currentRecords };
+  if (scopedRoutes.has(spec.route)) {
+    const id = Object.hasOwn(records, preferredId) ? preferredId
+      : Object.keys(records).at(-1) ?? nextRegistrationId(records);
+    const existing = records[id];
+    records[id] = registrationRecord(existing?.choices[0] || defaults.program, defaults, {
+      choices: spec.patch.phase === 'draft' ? [defaults.program] : demoProgramSlugs,
+      ...existing, ...spec.patch
+    }, id);
+    return { records, id };
+  }
+  if (Object.keys(records).length) return { records };
+  if (spec.id === 'registrations') {
     records['842'] = registrationRecord(defaults.program, defaults, { phase: 'bill', choices: demoProgramSlugs }, '842');
     records['843'] = registrationRecord('teknik-industri', defaults, {
       phase: 'waiting', paymentMethod: 'qris', choices: ['teknik-industri', 'teknik-elektro', 'informatika']
     }, '843');
-  } else if (preview.id === 'withdrawals') {
+  } else if (spec.id === 'withdrawals') {
     records['842'] = registrationRecord(defaults.program, defaults, {
       phase: 'accepted', choices: demoProgramSlugs, admittedProgram: 'teknik-elektro'
     }, '842');
     records['843'] = registrationRecord('teknik-industri', defaults, {
       phase: 'accepted', choices: ['teknik-industri', 'teknik-elektro', 'informatika']
     }, '843');
-    records['844'] = registrationRecord(defaults.program, defaults, {
-      phase: 'waiting', choices: demoProgramSlugs
-    }, '844');
-  } else {
-    const returnId = new URL(demoReturnPath(), location.origin).searchParams.get('pendaftaran');
-    const source = Object.hasOwn(saved.registrations ?? {}, returnId) ? saved.registrations[returnId] : null;
-    const choices = [...new Set([...(source?.choices ?? []).filter(slug => programs[slug]?.demoAdmission), ...demoProgramSlugs])]
-      .slice(0, requiredProgramChoices);
-    const id = source?.id ?? '842';
-    records[id] = registrationRecord(choices[0], defaults, {
-      ...preview.patch, choices: preview.patch.phase === 'draft' ? [choices[0]] : choices
-    }, id);
+    records['844'] = registrationRecord(defaults.program, defaults, { phase: 'waiting', choices: demoProgramSlugs }, '844');
   }
+  return { records };
 }
 let registration = registrationRecord(Object.hasOwn(programs, saved.program) ? saved.program : defaults.program, defaults, preview?.patch);
 const recordsForDisplay = () => Object.values(records).reverse();
@@ -147,9 +159,12 @@ const lists = new Set(['registrations', 'invoices', 'withdrawals']);
 const isRegistrationMenuItem = (name, group) =>
   (group === 'Desktop / Sidebar' && name.startsWith('Navigasi / Ringkasan /')) ||
   (group === 'Pendaftaran / grup' && ['Ringkasan', 'Ringkasan pendaftaran'].includes(name));
-const save = () => {
-  try { sessionStorage.setItem(preview ? demoSessionKey(preview.id) : sessionKey,
-    JSON.stringify({ ...state, registrationVersion: 1, registrations: records })); }
+const save = (scenario = preview, currentRecords = records) => {
+  const storageKey = scenario ? demoSessionKey(scenario.id) : sessionKey;
+  try { sessionStorage.setItem(storageKey, JSON.stringify({
+    ...state, registrationVersion: 1, registrations: currentRecords,
+    ...(scenario && { fullRegistrationSnapshot: true })
+  })); }
   catch { /* Continue with the current in-memory registration. */ }
 };
 const ringkasan = () => registrationSummaryRoute(registration.phase) || 'draft';
@@ -217,12 +232,13 @@ function portalLink(route, actionId, entries, record) {
 mountDemoControls({
   active: preview,
   onSelect(spec) {
-    try { sessionStorage.removeItem(demoSessionKey(spec.id)); }
-    catch { /* Start the scenario with its in-memory defaults. */ }
+    const scenario = prepareDemo(spec, records, registration.id);
+    save(spec, scenario.records);
     const params = new URLSearchParams({
       demo: spec.id,
       kembali: preview ? demoReturnPath() : location.pathname + location.search
     });
+    if (scenario.id) params.set('pendaftaran', scenario.id);
     const target = routePath(spec.route) + '?' + params;
     if (preview) location.replace(target);
     else location.assign(target);
@@ -251,7 +267,9 @@ function resolvePath() {
   const requested = byPath.get(path) || 'catalog';
   menuPreview = isMenu(requested);
   openMenuOnRender = menuPreview;
-  const recordId = new URLSearchParams(location.search).get('pendaftaran');
+  const route = menuPreview ? menuOrigins[requested] ?? 'catalog' : requested;
+  const urlRecordId = new URLSearchParams(location.search).get('pendaftaran');
+  const recordId = urlRecordId ?? (isScopedRoute(route) ? previewStart?.id : null);
   const previousRecord = registration;
   if (recordId && Object.hasOwn(records, recordId)) registration = records[recordId];
   else if (registration.id) registration = registrationRecord(primaryProgram(), defaults, preview?.patch);
@@ -268,7 +286,6 @@ function resolvePath() {
     if (!registration.id) registration.phase = phase;
     return ringkasan();
   }
-  const route = menuPreview ? menuOrigins[requested] ?? 'catalog' : requested;
   if (route === 'withdrawal' && !registration.id) {
     history.replaceState(history.state, '', routeHref('withdrawals'));
     return 'withdrawals';
@@ -288,7 +305,9 @@ function resolvePath() {
   if (!registration.id && verificationSummaries.has(route)) registration.phase = route;
   else if (!registration.id && !preview && isVerificationSummary(route)) registration.phase = verificationSummary(route);
   const available = availableRoute(route);
-  if (!menuPreview && available !== route) history.replaceState(history.state, '', routeHref(available));
+  if (!menuPreview && (available !== route || (recordId && !urlRecordId))) {
+    history.replaceState(history.state, '', routeHref(available));
+  }
   return available;
 }
 
@@ -1897,4 +1916,5 @@ shortPortal.addEventListener('change', () => {
   if (!dims.matches && !isPublic(key) && !pendingSubmission) render();
 });
 key = resolvePath();
+if (previewStart || legacyPreview) save();
 render();
