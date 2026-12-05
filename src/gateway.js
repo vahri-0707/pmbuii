@@ -259,8 +259,7 @@ function mountForm(recovery) {
     form.append(back, stepper(), make('h1'));
   }
   region.append(form);
-  const footer = make('footer', 'gateway-footer', '© Universitas Islam Indonesia');
-  side.append(header, region, footer);
+  side.append(header, region);
   shell.append(campusPanel(), side);
   app.replaceChildren(shell);
   return form;

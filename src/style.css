@@ -119,14 +119,14 @@ button, a, [data-action] { touch-action: manipulation; }
 @media (pointer: coarse) {
   :is(.account-stage, .gateway-page) [data-slot="link"] { min-height: var(--control-height); }
 }
-.stage:not(.mobile-layout):not(.portal-stage) > :is(header, footer, [data-layer="Hero"], [data-layer="Main"], [data-layer="Main content"], [data-layer="Program discovery"]) {
+.stage:not(.mobile-layout):not(.portal-stage) > :is(header, [data-layer="Hero"], [data-layer="Main"], [data-layer="Main content"], [data-layer="Program discovery"]) {
   padding-inline: max(28px, calc((100% - 1320px) / 2)) !important;
 }
 html:has(.public-pmb-stage, .gateway-page) { scrollbar-gutter: stable; }
 .public-pmb-stage > :is([data-layer="Main"], [data-layer="Main content"], [data-layer="Program discovery"]) {
   padding-block: 20px !important;
 }
-.public-pmb-stage.mobile-layout > :is(header, footer, [data-layer="Hero"], [data-layer="Main"], [data-layer="Main content"], [data-layer="Program discovery"]) {
+.public-pmb-stage.mobile-layout > :is(header, [data-layer="Hero"], [data-layer="Main"], [data-layer="Main content"], [data-layer="Program discovery"]) {
   padding-inline: 16px !important;
 }
 .stage [data-layer="Hero"] {
@@ -150,12 +150,6 @@ html:has(.public-pmb-stage, .gateway-page) { scrollbar-gutter: stable; }
 .stage [data-layer="Pilihan jenjang"] > [data-slot="badge"] { min-height: 28px; }
 @media (pointer: coarse) {
   .stage [data-layer="Pilihan jenjang"] > [data-slot="badge"] { min-height: var(--control-height); }
-}
-.stage:not(.mobile-layout) > footer {
-  height: var(--footer-row-height) !important;
-  margin-top: auto;
-  padding-block: 0 !important;
-  align-items: center !important;
 }
 .layer { position: absolute; display: block; margin: 0; }
 .in-flow { position: relative; min-width: 0; max-width: 100%; }
@@ -2079,14 +2073,10 @@ html:has(.public-pmb-stage, .gateway-page) { scrollbar-gutter: stable; }
 .revision-notice .web-primary { display: flex; align-items: center; justify-content: center; gap: 8px; margin-block-start: 8px; }
 :root {
   --portal-frame-padding: 10px;
-  --footer-row-height: 56px;
   --demo-button-height: var(--control-height);
   --demo-bottom: 12px;
   --demo-inset: calc(var(--demo-bottom) + env(safe-area-inset-bottom, 0px));
   --demo-clearance: calc(var(--demo-inset) + var(--demo-button-height) + 8px);
-}
-:root:has(.stage:not(.mobile-layout)) {
-  --demo-bottom: calc((var(--footer-row-height) - var(--demo-button-height)) / 2);
 }
 :root:has(.portal-stage .portal-inset) {
   --demo-bottom: calc(var(--portal-frame-padding) + 8px);
@@ -2182,10 +2172,9 @@ html:has(.public-pmb-stage, .gateway-page) { scrollbar-gutter: stable; }
 .demo-option[aria-current="true"] { color: var(--control-accent); background: var(--control-selected); }
 .demo-exit { flex-shrink: 0; margin: 8px 12px 12px; }
 .portal-stage.mobile-layout .portal-scroll,
-body:not(.portal-open) .stage:is(.mobile-layout, :not(:has(> footer))) {
+body:not(.portal-open) .stage {
   padding-block-end: var(--demo-clearance) !important;
 }
-.stage.mobile-layout > footer,
 .mobile-layout [data-layer="Menu situs"] [data-layer="Pusat bantuan"] { display: none !important; }
 html:has(.demo-tools:not([hidden])), .portal-scroll { scroll-padding-block-end: var(--demo-clearance); }
 @media (hover: hover) and (pointer: fine) {
@@ -2221,7 +2210,7 @@ html:has(.demo-tools:not([hidden])), .portal-scroll { scroll-padding-block-end: 
     outline-offset: -1px;
     filter: none;
   }
-  .stage :is(header, footer) > .surface-feedback.text:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .stage header > .surface-feedback.text:hover { text-decoration: underline; text-underline-offset: 3px; }
 }
 @media (pointer: coarse) {
   .edit[data-slot="input"] { font-size: 16px; line-height: 22px; }
@@ -2480,7 +2469,7 @@ html:has(.mobile-drawer[open]) { overflow: hidden; }
     align-items: center !important;
     padding-block: 20px !important;
   }
-  .public-pmb-stage.mobile-layout > :is(footer, [data-layer="Hero"], [data-layer="Main"], [data-layer="Main content"], [data-layer="Program discovery"]) {
+  .public-pmb-stage.mobile-layout > :is([data-layer="Hero"], [data-layer="Main"], [data-layer="Main content"], [data-layer="Program discovery"]) {
     padding-inline: 14px !important;
   }
   .public-pmb-stage.mobile-layout > :is([data-layer="Main"], [data-layer="Main content"], [data-layer="Program discovery"]) {

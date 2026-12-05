@@ -465,10 +465,10 @@ function getFrame(id) {
 
 async function getPublicHelpFrame() {
   const [help, detail] = await Promise.all([getFrame(thumbnailId('public-help')), getFrame(thumbnailId('detail'))]);
-  const [header, , footer] = detail[5];
+  const [header] = detail[5];
   const content = help[5].find(node => node[1] === 'Main content');
   const frame = [...help];
-  frame[5] = [header, content, footer];
+  frame[5] = [header, content];
   return frame;
 }
 
@@ -552,7 +552,6 @@ function portalShell(stage, entries) {
         sidebar.prepend(branding);
       }
     }
-    stage.querySelector(':scope > footer')?.remove();
     for (const child of [...workspace.children]) {
       if (child !== sidebar) scroll.append(child);
     }
@@ -1043,7 +1042,7 @@ function textValue(node, parents) {
 
 function actionFor(node, parents) {
   const [, name, , , data] = node;
-  if (key === 'public-help' && ['Panduan', 'Pusat bantuan'].includes(name)) return null;
+  if (key === 'public-help' && name === 'Panduan') return null;
   if (name === 'Action / Daftar sekarang') return ['ROUTE', state.signedIn ? 'portal-catalog' : 'login-browse'];
   if (name === 'Daftar sekarang') return null;
   if (key === 'login' && name === backToProgram) return ['PROGRAM', loginProgram()];
@@ -1420,7 +1419,8 @@ async function render(options = {}) {
     const env = {
       actions: nextActions, fieldFor, input, selectFor, select, copy: textValue, actionFor, actionLabel,
       linkFor: (name, action) => name === backToProgram ? sitePath('/program-studi/' + action[1]) : null,
-      skip: (node, parent) => (!summaryPage && ['Registration progress', 'Registration timeline'].includes(node[1])) ||
+      skip: (node, parent) => node[1] === 'Footer' ||
+        (!summaryPage && ['Registration progress', 'Registration timeline'].includes(node[1])) ||
         (savedForm && ['Choose payment', 'Secure payment'].includes(node[1])) ||
         (isBrowsingAccount(key) && ['Program pilihan', backToProgram].includes(node[1])) ||
         (isPortalCatalog(key) && ['Belum yakin dengan pilihanmu?', 'Four steps'].includes(node[1])) ||
@@ -1611,9 +1611,7 @@ async function render(options = {}) {
     stage.classList.toggle('account-stage', isAccount(key));
     stage.classList.toggle('public-help', key === 'public-help');
     if (key === 'public-help') {
-      for (const current of stage.querySelectorAll('header > [data-layer="Panduan"], footer > [data-layer="Pusat bantuan"]')) {
-        current.setAttribute('aria-current', 'page');
-      }
+      stage.querySelector('header > [data-layer="Panduan"]')?.setAttribute('aria-current', 'page');
     }
     stage.classList.toggle('portal-help', key === 'help');
     if (portal) {
